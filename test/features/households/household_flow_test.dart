@@ -69,6 +69,13 @@ class FakeHouseholdGateway implements HouseholdGateway {
     _households.add(created);
     return created;
   }
+
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    return const [];
+  }
 }
 
 void main() {

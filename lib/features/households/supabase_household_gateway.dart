@@ -85,6 +85,38 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
     }
   }
 
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    try {
+      final rows = await _client.rpc<List<dynamic>>(
+        'get_household_members_details',
+        params: {'h_id': householdId},
+      );
+      return rows.map((raw) {
+        final map = Map<String, dynamic>.from(raw as Map);
+        final joinedAtRaw = map['joined_at'] as String?;
+        return HouseholdMemberDetails(
+          memberId: (map['member_id'] ?? '') as String,
+          userId: (map['user_id'] ?? '') as String,
+          role: HouseholdRole.fromString((map['role'] ?? 'MEMBER') as String),
+          name: (map['name'] ?? '') as String,
+          email: (map['email'] ?? '') as String,
+          joinedAt:
+              joinedAtRaw != null ? DateTime.tryParse(joinedAtRaw) : null,
+          avatarUrl: map['avatar_url'] as String?,
+        );
+      }).toList();
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'Error al cargar los miembros.',
+      );
+    }
+  }
+
   static Household _parseHousehold(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     return Household(

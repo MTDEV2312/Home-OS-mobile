@@ -77,6 +77,13 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                         icon: const Icon(Icons.swap_horiz),
                         label: const Text('Cambiar hogar'),
                       ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: const Key('open_members_button'),
+                        onPressed: () => context.go('/members'),
+                        icon: const Icon(Icons.group_outlined),
+                        label: const Text('Miembros'),
+                      ),
                     ],
                   ),
                 ),

@@ -1,0 +1,157 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({AuthUser? initialUser}) : _currentUser = initialUser;
+
+  AuthUser? _currentUser;
+  final _controller = StreamController<AuthUser?>.broadcast();
+
+  @override
+  AuthUser? get currentUser => _currentUser;
+
+  @override
+  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
+
+  @override
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    _currentUser = AuthUser(id: 'user-1', email: email);
+    _controller.add(_currentUser);
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeHouseholdGateway implements HouseholdGateway {
+  FakeHouseholdGateway({
+    List<UserHousehold> households = const [],
+    Map<String, List<HouseholdMemberDetails>> membersByHousehold = const {},
+  })  : _households = List.of(households),
+        _membersByHousehold = {
+          for (final entry in membersByHousehold.entries)
+            entry.key: List.of(entry.value),
+        };
+
+  final List<UserHousehold> _households;
+  final Map<String, List<HouseholdMemberDetails>> _membersByHousehold;
+
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    return List.of(_households);
+  }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    final created = UserHousehold(
+      household: Household(
+        id: 'hh-${_households.length + 1}',
+        name: name,
+        inviteCode: 'CODE000${_households.length + 1}',
+        ownerId: userId,
+      ),
+      role: HouseholdRole.owner,
+    );
+    _households.add(created);
+    return created;
+  }
+
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    return List.of(_membersByHousehold[householdId] ?? const []);
+  }
+}
+
+void main() {
+  testWidgets(
+    'navigates to members screen and lists active household members with name, email, and role',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'mem-1',
+              userId: 'user-1',
+              role: HouseholdRole.owner,
+              name: 'Ana Terán',
+              email: 'ana@test.invalid',
+            ),
+            HouseholdMemberDetails(
+              memberId: 'mem-2',
+              userId: 'user-2',
+              role: HouseholdRole.member,
+              name: 'Luis Gómez',
+              email: 'luis@test.invalid',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_members_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('members_screen')), findsOneWidget);
+      expect(find.text('Miembros'), findsOneWidget);
+      expect(find.text('Ana Terán'), findsOneWidget);
+      expect(find.text('ana@test.invalid'), findsOneWidget);
+      expect(find.text('Propietario'), findsOneWidget);
+      expect(find.text('Luis Gómez'), findsOneWidget);
+      expect(find.text('luis@test.invalid'), findsOneWidget);
+      expect(find.text('Miembro'), findsOneWidget);
+    },
+  );
+}

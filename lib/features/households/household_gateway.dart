@@ -58,6 +58,27 @@ class UserHousehold {
   final HouseholdRole role;
 }
 
+/// Detailed household member profile returned by `get_household_members_details`.
+class HouseholdMemberDetails {
+  const HouseholdMemberDetails({
+    required this.memberId,
+    required this.userId,
+    required this.role,
+    required this.name,
+    required this.email,
+    this.joinedAt,
+    this.avatarUrl,
+  });
+
+  final String memberId;
+  final String userId;
+  final HouseholdRole role;
+  final String name;
+  final String email;
+  final DateTime? joinedAt;
+  final String? avatarUrl;
+}
+
 /// Contract for household queries and mutations.
 abstract class HouseholdGateway {
   Future<List<UserHousehold>> getUserHouseholds(String userId);
@@ -65,6 +86,7 @@ abstract class HouseholdGateway {
     required String name,
     required String userId,
   });
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(String householdId);
 }
 
 /// Local persistence contract for the active household selection.

@@ -38,6 +38,13 @@ class _SeededHouseholdGateway implements HouseholdGateway {
       role: HouseholdRole.owner,
     );
   }
+
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    return const [];
+  }
 }
 
 class FakeAuthGateway implements AuthGateway {
