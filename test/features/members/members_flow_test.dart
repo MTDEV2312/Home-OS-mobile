@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
@@ -152,6 +153,102 @@ void main() {
       expect(find.text('Luis Gómez'), findsOneWidget);
       expect(find.text('luis@test.invalid'), findsOneWidget);
       expect(find.text('Miembro'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'opens invite dialog showing code, copies it to clipboard, and toggles QR view',
+    (tester) async {
+      String? copiedText;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'mem-1',
+              userId: 'user-1',
+              role: HouseholdRole.owner,
+              name: 'Ana Terán',
+              email: 'ana@test.invalid',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_members_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('invite_member_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('invite_dialog')), findsOneWidget);
+      expect(find.text('NORTE123'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('copy_invite_code_button')));
+      await tester.pumpAndSettle();
+
+      expect(copiedText, 'NORTE123');
+      expect(find.text('Código copiado.'), findsOneWidget);
+      expect(find.byKey(const Key('invite_qr_view')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('toggle_invite_qr_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('invite_qr_view')), findsOneWidget);
+      expect(find.text('Ocultar QR'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('toggle_invite_qr_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('invite_qr_view')), findsNothing);
     },
   );
 }
