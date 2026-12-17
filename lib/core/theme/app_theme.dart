@@ -1,3 +1,4 @@
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Material 3 light and dark themes matching HomeOS web design tokens.
@@ -62,6 +63,13 @@ class AppTheme {
       useMaterial3: true,
       scaffoldBackgroundColor: scaffoldBackground,
       colorScheme: colorScheme,
+    );
+  }
+
+  /// Applies the HomeOS `Manrope` typography to [base] for runtime builds.
+  static ThemeData withGoogleFonts(ThemeData base) {
+    return base.copyWith(
+      textTheme: GoogleFonts.manropeTextTheme(base.textTheme),
     );
   }
 }
