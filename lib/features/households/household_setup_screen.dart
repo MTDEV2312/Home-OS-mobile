@@ -1,16 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Initial setup screen shown when an authenticated user has no households yet.
-class HouseholdSetupScreen extends StatefulWidget {
+class HouseholdSetupScreen extends ConsumerStatefulWidget {
   const HouseholdSetupScreen({super.key});
 
   @override
-  State<HouseholdSetupScreen> createState() => _HouseholdSetupScreenState();
+  ConsumerState<HouseholdSetupScreen> createState() =>
+      _HouseholdSetupScreenState();
 }
 
-class _HouseholdSetupScreenState extends State<HouseholdSetupScreen> {
+class _HouseholdSetupScreenState extends ConsumerState<HouseholdSetupScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  bool _loading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -18,8 +24,33 @@ class _HouseholdSetupScreenState extends State<HouseholdSetupScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    _formKey.currentState?.validate();
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await ref
+          .read(householdControllerProvider.notifier)
+          .createHousehold(_nameController.text.trim());
+    } on HouseholdFailure catch (error) {
+      if (mounted) {
+        setState(() => _errorMessage = error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Error al crear el hogar.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   @override
@@ -74,6 +105,27 @@ class _HouseholdSetupScreenState extends State<HouseholdSetupScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
+                    if (_errorMessage != null) ...[
+                      Container(
+                        key: const Key('household_setup_error'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.errorContainer,
+                          border: Border.all(color: colors.error),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          _errorMessage!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     TextFormField(
                       key: const Key('household_name_field'),
                       controller: _nameController,
@@ -98,8 +150,14 @@ class _HouseholdSetupScreenState extends State<HouseholdSetupScreen> {
                     const SizedBox(height: 24),
                     FilledButton(
                       key: const Key('household_create_button'),
-                      onPressed: _submit,
-                      child: const Text('Crear hogar'),
+                      onPressed: _loading ? null : _submit,
+                      child: _loading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Crear hogar'),
                     ),
                   ],
                 ),

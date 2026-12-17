@@ -22,6 +22,22 @@ class _SeededHouseholdGateway implements HouseholdGateway {
       ),
     ];
   }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    return UserHousehold(
+      household: Household(
+        id: 'hh-1',
+        name: name,
+        inviteCode: 'TEST1234',
+        ownerId: userId,
+      ),
+      role: HouseholdRole.owner,
+    );
+  }
 }
 
 class FakeAuthGateway implements AuthGateway {

@@ -1,5 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Household operation error with a user-facing message.
+class HouseholdFailure implements Exception {
+  const HouseholdFailure(this.message);
+
+  final String message;
+}
+
 /// Role a member holds inside a household.
 enum HouseholdRole {
   owner('Propietario'),
@@ -54,10 +61,40 @@ class UserHousehold {
 /// Contract for household queries and mutations.
 abstract class HouseholdGateway {
   Future<List<UserHousehold>> getUserHouseholds(String userId);
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  });
+}
+
+/// Local persistence contract for the active household selection.
+abstract class ActiveHouseholdStore {
+  Future<String?> readActiveHouseholdId();
+  Future<void> saveActiveHouseholdId(String? householdId);
+}
+
+/// In-memory [ActiveHouseholdStore] used as default and in tests.
+class InMemoryActiveHouseholdStore implements ActiveHouseholdStore {
+  InMemoryActiveHouseholdStore([this._id]);
+
+  String? _id;
+
+  @override
+  Future<String?> readActiveHouseholdId() async => _id;
+
+  @override
+  Future<void> saveActiveHouseholdId(String? householdId) async {
+    _id = householdId;
+  }
 }
 
 /// Provides the active [HouseholdGateway] implementation.
 final householdGatewayProvider = Provider<HouseholdGateway>(
   (ref) =>
       throw UnimplementedError('householdGatewayProvider must be overridden'),
+);
+
+/// Provides the active [ActiveHouseholdStore] implementation.
+final activeHouseholdStoreProvider = Provider<ActiveHouseholdStore>(
+  (ref) => InMemoryActiveHouseholdStore(),
 );

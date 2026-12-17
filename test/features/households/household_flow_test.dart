@@ -44,10 +44,30 @@ class FakeHouseholdGateway implements HouseholdGateway {
       : _households = List.of(households);
 
   final List<UserHousehold> _households;
+  int createCalls = 0;
 
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
     return List.of(_households);
+  }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    createCalls += 1;
+    final created = UserHousehold(
+      household: Household(
+        id: 'hh-${_households.length + 1}',
+        name: name,
+        inviteCode: 'CODE000${_households.length + 1}',
+        ownerId: userId,
+      ),
+      role: HouseholdRole.owner,
+    );
+    _households.add(created);
+    return created;
   }
 }
 
@@ -126,6 +146,46 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'creates first household, persists active selection, and opens authenticated home',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(households: const []);
+      final store = InMemoryActiveHouseholdStore();
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(store),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('household_name_field')),
+        'Casa Terán',
+      );
+      await tester.tap(find.byKey(const Key('household_create_button')));
+      await tester.pumpAndSettle();
+
+      expect(householdGateway.createCalls, 1);
+      expect(await store.readActiveHouseholdId(), 'hh-1');
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.byKey(const Key('household_setup_screen')), findsNothing);
     },
   );
 }

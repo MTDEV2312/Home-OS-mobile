@@ -24,11 +24,24 @@ final currentAuthUserProvider =
 class HouseholdState {
   const HouseholdState({
     this.households = const [],
+    this.activeHouseholdId,
     this.isLoading = false,
   });
 
   final List<UserHousehold> households;
+  final String? activeHouseholdId;
   final bool isLoading;
+
+  /// Currently selected household, falling back to the first membership.
+  UserHousehold? get activeHousehold {
+    if (households.isEmpty) return null;
+    for (final item in households) {
+      if (item.household.id == activeHouseholdId) {
+        return item;
+      }
+    }
+    return households.first;
+  }
 }
 
 /// Loads and manages the authenticated user's households.
@@ -58,6 +71,28 @@ class HouseholdController extends Notifier<HouseholdState> {
     });
 
     return const HouseholdState(isLoading: true);
+  }
+
+  /// Creates a new household, marks it active, and persists the selection.
+  Future<void> createHousehold(String name) async {
+    final user = ref.read(currentAuthUserProvider);
+    if (user == null) {
+      throw const HouseholdFailure('Debés iniciar sesión para crear un hogar.');
+    }
+
+    final created = await ref.read(householdGatewayProvider).createHousehold(
+          name: name.trim(),
+          userId: user.id,
+        );
+    await ref
+        .read(activeHouseholdStoreProvider)
+        .saveActiveHouseholdId(created.household.id);
+
+    state = HouseholdState(
+      households: [...state.households, created],
+      activeHouseholdId: created.household.id,
+      isLoading: false,
+    );
   }
 }
 
