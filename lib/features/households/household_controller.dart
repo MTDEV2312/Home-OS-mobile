@@ -60,8 +60,22 @@ class HouseholdController extends Notifier<HouseholdState> {
       try {
         final list =
             await ref.read(householdGatewayProvider).getUserHouseholds(user.id);
+        final store = ref.read(activeHouseholdStoreProvider);
+        final storedId = await store.readActiveHouseholdId();
+        final selectedId = list.any((item) => item.household.id == storedId)
+            ? storedId
+            : (list.isNotEmpty ? list.first.household.id : null);
+
+        if (selectedId != storedId) {
+          await store.saveActiveHouseholdId(selectedId);
+        }
+
         if (!disposed) {
-          state = HouseholdState(households: list, isLoading: false);
+          state = HouseholdState(
+            households: list,
+            activeHouseholdId: selectedId,
+            isLoading: false,
+          );
         }
       } catch (_) {
         if (!disposed) {

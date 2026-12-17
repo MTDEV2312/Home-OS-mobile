@@ -3,7 +3,7 @@ import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Minimal authenticated home view displaying active session details.
+/// Minimal authenticated home view displaying active household and session details.
 class AuthenticatedHomeScreen extends ConsumerWidget {
   const AuthenticatedHomeScreen({super.key});
 
@@ -17,6 +17,7 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
     }
 
     final user = ref.watch(authGatewayProvider).currentUser;
+    final activeHousehold = householdState.activeHousehold;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final displayName = user?.name?.trim();
@@ -27,56 +28,101 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
         title: const Text('HomeOS'),
       ),
       body: SafeArea(
-        child: Padding(
+        child: ListView(
           padding: const EdgeInsets.all(24),
-          child: Card(
-            elevation: 0,
-            color: colors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Sesión activa',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (displayName != null && displayName.isNotEmpty) ...[
-                    Text(
-                      displayName,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+          children: [
+            if (activeHousehold != null) ...[
+              Card(
+                elevation: 0,
+                color: colors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(color: colors.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Hogar activo',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          letterSpacing: 1.2,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                  ],
-                  if (user != null)
+                      const SizedBox(height: 12),
+                      Text(
+                        activeHousehold.household.name,
+                        key: const Key('active_household_name'),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        activeHousehold.role.label,
+                        key: const Key('active_household_role'),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            Card(
+              elevation: 0,
+              color: colors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: colors.outlineVariant),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Text(
-                      user.email,
-                      style: theme.textTheme.bodyMedium?.copyWith(
+                      'Sesión activa',
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.onSurfaceVariant,
+                        letterSpacing: 1.2,
                       ),
                     ),
-                  const SizedBox(height: 20),
-                  OutlinedButton.icon(
-                    key: const Key('logout_button'),
-                    onPressed: () => ref.read(authGatewayProvider).signOut(),
-                    icon: const Icon(Icons.logout),
-                    label: const Text('Cerrar sesión'),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    if (displayName != null && displayName.isNotEmpty) ...[
+                      Text(
+                        displayName,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    if (user != null)
+                      Text(
+                        user.email,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    const SizedBox(height: 20),
+                    OutlinedButton.icon(
+                      key: const Key('logout_button'),
+                      onPressed: () => ref.read(authGatewayProvider).signOut(),
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Cerrar sesión'),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );

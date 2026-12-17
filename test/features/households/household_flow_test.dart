@@ -188,4 +188,60 @@ void main() {
       expect(find.byKey(const Key('household_setup_screen')), findsNothing);
     },
   );
+
+  testWidgets(
+    'shows active household name and role on startup, restoring last selected household',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+          UserHousehold(
+            household: Household(
+              id: 'hh-2',
+              name: 'Depto Centro',
+              inviteCode: 'CENTRO99',
+              ownerId: 'user-2',
+            ),
+            role: HouseholdRole.admin,
+          ),
+        ],
+      );
+      final store = InMemoryActiveHouseholdStore('hh-2');
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(store),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.byKey(const Key('active_household_name')), findsOneWidget);
+      expect(find.text('Depto Centro'), findsOneWidget);
+      expect(find.byKey(const Key('active_household_role')), findsOneWidget);
+      expect(find.text('Administrador'), findsOneWidget);
+      expect(find.text('Casa Norte'), findsNothing);
+    },
+  );
 }
