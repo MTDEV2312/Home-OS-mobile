@@ -9,8 +9,8 @@ Flutter mobile port of HomeOS (web application), sharing its existing Supabase b
 - **Scope**: All authenticated operational modules (Auth/Profile, Households/Members, Dashboard/Notifications, Tasks, Shopping Lists, Expenses/Budgets, Inventory, Maintenance, Documents, Reports, Settings). Excludes the public landing page and direct Resend support email sending.
 
 ## Stack
-- **UI & Theme**: Flutter Material 3, `google_fonts` (`Manrope`, `DM Mono`)
-- **Backend**: `supabase_flutter`
+- **UI & Theme**: Flutter Material 3 via `package:material_ui/material_ui.dart` (never import deprecated `package:flutter/material.dart` on Flutter 3.47+), `google_fonts` (`Manrope`, `DM Mono`)
+- **Backend**: `supabase_flutter` (pass `publishableKey` in `Supabase.initialize`, not deprecated `anonKey`)
 - **Offline Cache & Sync**: `drift` (SQLite), `connectivity_plus`
 - **State & Routing**: `flutter_riverpod`, `go_router`
 - **Feature Packages**: `fl_chart` (reports), `qr_flutter` & `mobile_scanner` (household invites), `file_picker` & `image_picker` (documents & avatars), `printing` & `pdf` (report export)
