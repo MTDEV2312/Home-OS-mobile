@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/core/theme/app_theme.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -47,7 +48,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/',
-        builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
+        builder: (context, state) => const AuthenticatedHomeScreen(),
       ),
     ],
   );
