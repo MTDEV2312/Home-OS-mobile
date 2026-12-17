@@ -19,6 +19,9 @@ class MembersScreen extends ConsumerWidget {
     final colors = theme.colorScheme;
     final canInvite = activeHousehold != null &&
         activeHousehold.household.inviteCode.isNotEmpty;
+    final canManage = activeHousehold != null &&
+        (activeHousehold.role == HouseholdRole.owner ||
+            activeHousehold.role == HouseholdRole.admin);
 
     return Scaffold(
       key: const Key('members_screen'),
@@ -114,23 +117,83 @@ class MembersScreen extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.primaryContainer,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    member.role.label,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onPrimaryContainer,
-                                      fontWeight: FontWeight.w600,
+                                if (canManage &&
+                                    member.role != HouseholdRole.owner)
+                                  PopupMenuButton<HouseholdRole>(
+                                    key: Key(
+                                      'member_role_selector_${member.userId}',
+                                    ),
+                                    initialValue: member.role,
+                                    onSelected: (role) {
+                                      if (role == member.role) return;
+                                      ref
+                                          .read(
+                                            membersControllerProvider.notifier,
+                                          )
+                                          .updateRole(
+                                            userId: member.userId,
+                                            newRole: role,
+                                          );
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: HouseholdRole.admin,
+                                        child: Text('Administrador'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: HouseholdRole.member,
+                                        child: Text('Miembro'),
+                                      ),
+                                    ],
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: colors.outlineVariant,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            member.role.label,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          const Icon(
+                                            Icons.expand_more,
+                                            size: 16,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.primaryContainer,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      member.role.label,
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: colors.onPrimaryContainer,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           );

@@ -9,13 +9,14 @@ class HouseholdFailure implements Exception {
 
 /// Role a member holds inside a household.
 enum HouseholdRole {
-  owner('Propietario'),
-  admin('Administrador'),
-  member('Miembro');
+  owner('Propietario', 'OWNER'),
+  admin('Administrador', 'ADMIN'),
+  member('Miembro', 'MEMBER');
 
-  const HouseholdRole(this.label);
+  const HouseholdRole(this.label, this.dbValue);
 
   final String label;
+  final String dbValue;
 
   /// Parses database role string (`OWNER`, `ADMIN`, `MEMBER`).
   static HouseholdRole fromString(String value) {
@@ -77,6 +78,18 @@ class HouseholdMemberDetails {
   final String email;
   final DateTime? joinedAt;
   final String? avatarUrl;
+
+  HouseholdMemberDetails copyWith({HouseholdRole? role}) {
+    return HouseholdMemberDetails(
+      memberId: memberId,
+      userId: userId,
+      role: role ?? this.role,
+      name: name,
+      email: email,
+      joinedAt: joinedAt,
+      avatarUrl: avatarUrl,
+    );
+  }
 }
 
 /// Contract for household queries and mutations.
@@ -87,6 +100,11 @@ abstract class HouseholdGateway {
     required String userId,
   });
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(String householdId);
+  Future<void> updateMemberRole({
+    required String householdId,
+    required String userId,
+    required HouseholdRole newRole,
+  });
 }
 
 /// Local persistence contract for the active household selection.

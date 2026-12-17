@@ -53,6 +53,35 @@ class MembersController extends Notifier<MembersState> {
 
     return const MembersState(isLoading: true);
   }
+
+  /// Updates a non-owner member's role between admin and member.
+  Future<void> updateRole({
+    required String userId,
+    required HouseholdRole newRole,
+  }) async {
+    final householdId =
+        ref.read(householdControllerProvider).activeHousehold?.household.id;
+    if (householdId == null || newRole == HouseholdRole.owner) {
+      return;
+    }
+
+    await ref.read(householdGatewayProvider).updateMemberRole(
+          householdId: householdId,
+          userId: userId,
+          newRole: newRole,
+        );
+
+    state = MembersState(
+      members: [
+        for (final member in state.members)
+          if (member.userId == userId)
+            member.copyWith(role: newRole)
+          else
+            member,
+      ],
+      isLoading: false,
+    );
+  }
 }
 
 final membersControllerProvider =

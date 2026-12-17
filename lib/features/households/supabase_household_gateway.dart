@@ -117,6 +117,27 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
     }
   }
 
+  @override
+  Future<void> updateMemberRole({
+    required String householdId,
+    required String userId,
+    required HouseholdRole newRole,
+  }) async {
+    try {
+      await _client
+          .from('household_members')
+          .update({'role': newRole.dbValue})
+          .eq('household_id', householdId)
+          .eq('user_id', userId);
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'Error al actualizar el rol.',
+      );
+    }
+  }
+
   static Household _parseHousehold(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     return Household(

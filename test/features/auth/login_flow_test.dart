@@ -45,6 +45,13 @@ class _SeededHouseholdGateway implements HouseholdGateway {
   ) async {
     return const [];
   }
+
+  @override
+  Future<void> updateMemberRole({
+    required String householdId,
+    required String userId,
+    required HouseholdRole newRole,
+  }) async {}
 }
 
 class FakeAuthGateway implements AuthGateway {
