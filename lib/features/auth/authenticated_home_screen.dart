@@ -58,6 +58,13 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                         color: colors.onSurfaceVariant,
                       ),
                     ),
+                  const SizedBox(height: 20),
+                  OutlinedButton.icon(
+                    key: const Key('logout_button'),
+                    onPressed: () => ref.read(authGatewayProvider).signOut(),
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Cerrar sesión'),
+                  ),
                 ],
               ),
             ),

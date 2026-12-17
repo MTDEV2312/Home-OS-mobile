@@ -7,12 +7,14 @@ import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FakeAuthGateway implements AuthGateway {
-  FakeAuthGateway({this.signInError, this.signedInUser});
+  FakeAuthGateway({AuthUser? initialUser, this.signInError, this.signedInUser})
+      : _currentUser = initialUser;
 
   final AuthFailure? signInError;
   final AuthUser? signedInUser;
   AuthUser? _currentUser;
   int signInCalls = 0;
+  int signOutCalls = 0;
   final _controller = StreamController<AuthUser?>.broadcast();
 
   @override
@@ -36,6 +38,7 @@ class FakeAuthGateway implements AuthGateway {
 
   @override
   Future<void> signOut() async {
+    signOutCalls += 1;
     _currentUser = null;
     _controller.add(null);
   }
@@ -204,6 +207,39 @@ void main() {
       expect(find.text('Ana Terán'), findsOneWidget);
       expect(find.text('ana@test.invalid'), findsOneWidget);
       expect(find.byKey(const Key('login_email_field')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'opens directly on authenticated home with persisted session and returns to login on sign-out',
+    (tester) async {
+      final fakeGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      addTearDown(fakeGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.text('Ana Terán'), findsOneWidget);
+      expect(find.text('ana@test.invalid'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('logout_button')));
+      await tester.pumpAndSettle();
+
+      expect(fakeGateway.signOutCalls, 1);
+      expect(find.byKey(const Key('login_email_field')), findsOneWidget);
+      expect(find.byKey(const Key('auth_home_screen')), findsNothing);
     },
   );
 }

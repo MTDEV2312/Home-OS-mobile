@@ -2,14 +2,36 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/config/env_config.dart';
 import 'package:home_os_mobile/core/theme/app_theme.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
+import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 
-void main() {
-  runApp(const ProviderScope(child: HomeOsApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  EnvConfig.validate();
+  await Supabase.initialize(
+    url: EnvConfig.supabaseUrl,
+    publishableKey: EnvConfig.supabasePublishableKey,
+  );
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        authGatewayProvider.overrideWithValue(
+          SupabaseAuthGateway(Supabase.instance.client.auth),
+        ),
+      ],
+      child: HomeOsApp(
+        lightTheme: AppTheme.withGoogleFonts(AppTheme.light),
+        darkTheme: AppTheme.withGoogleFonts(AppTheme.dark),
+      ),
+    ),
+  );
 }
 
 class _AuthRefreshListenable extends ChangeNotifier {
@@ -63,15 +85,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
 /// Root widget for HomeOS Mobile.
 class HomeOsApp extends ConsumerWidget {
-  const HomeOsApp({super.key});
+  const HomeOsApp({
+    super.key,
+    this.lightTheme,
+    this.darkTheme,
+  });
+
+  final ThemeData? lightTheme;
+  final ThemeData? darkTheme;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     return MaterialApp.router(
       title: 'HomeOS',
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      theme: lightTheme ?? AppTheme.light,
+      darkTheme: darkTheme ?? AppTheme.dark,
       themeMode: ThemeMode.system,
       routerConfig: router,
     );
