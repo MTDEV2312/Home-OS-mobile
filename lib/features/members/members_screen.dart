@@ -79,6 +79,9 @@ class MembersScreen extends ConsumerWidget {
                           final initial = displayName.isNotEmpty
                               ? displayName[0].toUpperCase()
                               : 'U';
+                          final canManageMember = canManage &&
+                              member.role != HouseholdRole.owner &&
+                              member.userId != currentUserId;
 
                           return Container(
                             padding: const EdgeInsets.all(14),
@@ -118,8 +121,7 @@ class MembersScreen extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                if (canManage &&
-                                    member.role != HouseholdRole.owner)
+                                if (canManageMember)
                                   PopupMenuButton<HouseholdRole>(
                                     key: Key(
                                       'member_role_selector_${member.userId}',
@@ -195,9 +197,7 @@ class MembersScreen extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
-                                if (canManage &&
-                                    member.role != HouseholdRole.owner &&
-                                    member.userId != currentUserId)
+                                if (canManageMember)
                                   IconButton(
                                     key: Key('remove_member_${member.userId}'),
                                     tooltip: 'Expulsar miembro',

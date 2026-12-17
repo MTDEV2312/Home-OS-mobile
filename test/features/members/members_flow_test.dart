@@ -469,4 +469,137 @@ void main() {
       expect(find.text('Ana Terán'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'hides management actions for regular members and protects the household owner',
+    (tester) async {
+      const members = [
+        HouseholdMemberDetails(
+          memberId: 'mem-1',
+          userId: 'user-1',
+          role: HouseholdRole.owner,
+          name: 'Ana Terán',
+          email: 'ana@test.invalid',
+        ),
+        HouseholdMemberDetails(
+          memberId: 'mem-2',
+          userId: 'user-2',
+          role: HouseholdRole.admin,
+          name: 'Sofía Admin',
+          email: 'sofia@test.invalid',
+        ),
+        HouseholdMemberDetails(
+          memberId: 'mem-3',
+          userId: 'user-3',
+          role: HouseholdRole.member,
+          name: 'Luis Miembro',
+          email: 'luis@test.invalid',
+        ),
+      ];
+
+      final memberAuthGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-3',
+          email: 'luis@test.invalid',
+          name: 'Luis Miembro',
+        ),
+      );
+      final memberHouseholdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.member,
+          ),
+        ],
+        membersByHousehold: const {'hh-1': members},
+      );
+      addTearDown(memberAuthGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(memberAuthGateway),
+            householdGatewayProvider.overrideWithValue(memberHouseholdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_members_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ana Terán'), findsOneWidget);
+      expect(find.text('Sofía Admin'), findsOneWidget);
+      expect(find.text('Luis Miembro'), findsOneWidget);
+
+      for (final userId in ['user-1', 'user-2', 'user-3']) {
+        expect(
+          find.byKey(Key('member_role_selector_$userId')),
+          findsNothing,
+        );
+        expect(find.byKey(Key('remove_member_$userId')), findsNothing);
+      }
+
+      final adminAuthGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-2',
+          email: 'sofia@test.invalid',
+          name: 'Sofía Admin',
+        ),
+      );
+      final adminHouseholdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.admin,
+          ),
+        ],
+        membersByHousehold: const {'hh-1': members},
+      );
+      addTearDown(adminAuthGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            authGatewayProvider.overrideWithValue(adminAuthGateway),
+            householdGatewayProvider.overrideWithValue(adminHouseholdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_members_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('member_role_selector_user-3')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('remove_member_user-3')), findsOneWidget);
+
+      expect(find.byKey(const Key('member_role_selector_user-1')), findsNothing);
+      expect(find.byKey(const Key('remove_member_user-1')), findsNothing);
+      expect(find.byKey(const Key('member_role_selector_user-2')), findsNothing);
+      expect(find.byKey(const Key('remove_member_user-2')), findsNothing);
+    },
+  );
 }
