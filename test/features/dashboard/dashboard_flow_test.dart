@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -42,13 +43,17 @@ class FakeAuthGateway implements AuthGateway {
 }
 
 class FakeHouseholdGateway implements HouseholdGateway {
-  FakeHouseholdGateway({List<UserHousehold> households = const []})
-      : _households = List.of(households);
+  FakeHouseholdGateway({
+    List<UserHousehold> households = const [],
+    this.shouldFail = false,
+  }) : _households = List.of(households);
 
   final List<UserHousehold> _households;
+  final bool shouldFail;
 
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    if (shouldFail) throw Exception('No internet');
     return List.of(_households);
   }
 
@@ -84,12 +89,15 @@ class FakeHouseholdGateway implements HouseholdGateway {
 class FakeDashboardGateway implements DashboardGateway {
   FakeDashboardGateway({
     Map<String, DashboardSnapshot> snapshots = const {},
+    this.shouldFail = false,
   }) : _snapshots = Map.of(snapshots);
 
   final Map<String, DashboardSnapshot> _snapshots;
+  final bool shouldFail;
 
   @override
   Future<DashboardSnapshot> fetchDashboard(String householdId) async {
+    if (shouldFail) throw Exception('No internet');
     return _snapshots[householdId] ?? const DashboardSnapshot();
   }
 }
@@ -263,6 +271,119 @@ void main() {
       expect((await db.getTasksForHousehold('hh-1')).length, 3);
       expect((await db.getExpensesForHousehold('hh-1')).length, 3);
       expect((await db.getBudgetsForHousehold('hh-1')).length, 1);
+    },
+  );
+
+  testWidgets(
+    'opens active household and displays cached dashboard summary with offline banner when offline',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceDashboardSnapshot(
+        householdId: 'hh-1',
+        tasks: [
+          CachedTasksCompanion.insert(
+            id: 'task-1',
+            householdId: 'hh-1',
+            title: 'Revisar caldera',
+            priority: 'URGENT',
+            status: 'PENDING',
+          ),
+        ],
+        expenses: [
+          CachedExpensesCompanion.insert(
+            id: 'exp-1',
+            householdId: 'hh-1',
+            description: 'Panadería',
+            amount: 25.0,
+            date: '2026-12-16',
+            categoryName: const Value('Comida'),
+          ),
+        ],
+        budgets: [
+          CachedBudgetsCompanion.insert(
+            id: 'bud-1',
+            householdId: 'hh-1',
+            amount: 400.0,
+            period: 'MONTHLY',
+            startDate: '2026-12-01',
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(shouldFail: true);
+      final dashboardGateway = FakeDashboardGateway(shouldFail: true);
+      final connectivity = FakeConnectivityMonitor(online: false);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 16)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.byKey(const Key('household_setup_screen')), findsNothing);
+      expect(find.text('Casa Norte'), findsOneWidget);
+      expect(find.text('Propietario'), findsOneWidget);
+
+      expect(find.byKey(const Key('offline_banner')), findsOneWidget);
+      expect(find.textContaining('Modo sin conexión'), findsOneWidget);
+
+      expect(find.text('Revisar caldera'), findsOneWidget);
+      expect(find.text('Panadería'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_budget')),
+          matching: find.text(r'$ 400'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_spent')),
+          matching: find.text(r'$ 25'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }

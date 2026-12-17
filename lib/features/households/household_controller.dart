@@ -1,5 +1,8 @@
+import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 
 /// Reactive current authenticated user backed by [AuthGateway].
@@ -58,8 +61,28 @@ class HouseholdController extends Notifier<HouseholdState> {
 
     Future.microtask(() async {
       try {
-        final list =
-            await ref.read(householdGatewayProvider).getUserHouseholds(user.id);
+        final db = ref.read(appDatabaseProvider);
+        final online = await ref.read(connectivityMonitorProvider).isOnline();
+        List<UserHousehold> list;
+
+        if (online) {
+          try {
+            list = await ref
+                .read(householdGatewayProvider)
+                .getUserHouseholds(user.id);
+            if (db != null) {
+              await _cacheHouseholds(db, user.id, list);
+            }
+          } catch (_) {
+            list = db != null
+                ? await _readCachedHouseholds(db, user.id)
+                : const [];
+          }
+        } else {
+          list =
+              db != null ? await _readCachedHouseholds(db, user.id) : const [];
+        }
+
         final store = ref.read(activeHouseholdStoreProvider);
         final storedId = await store.readActiveHouseholdId();
         final selectedId = list.any((item) => item.household.id == storedId)
@@ -98,12 +121,18 @@ class HouseholdController extends Notifier<HouseholdState> {
           name: name.trim(),
           userId: user.id,
         );
+    final updatedList = [...state.households, created];
     await ref
         .read(activeHouseholdStoreProvider)
         .saveActiveHouseholdId(created.household.id);
 
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await _cacheHouseholds(db, user.id, updatedList);
+    }
+
     state = HouseholdState(
-      households: [...state.households, created],
+      households: updatedList,
       activeHouseholdId: created.household.id,
       isLoading: false,
     );
@@ -124,6 +153,48 @@ class HouseholdController extends Notifier<HouseholdState> {
       activeHouseholdId: householdId,
       isLoading: false,
     );
+  }
+
+  Future<void> _cacheHouseholds(
+    AppDatabase db,
+    String userId,
+    List<UserHousehold> households,
+  ) {
+    return db.replaceHouseholds(
+      userId,
+      [
+        for (final item in households)
+          CachedHouseholdsCompanion.insert(
+            userId: userId,
+            householdId: item.household.id,
+            name: item.household.name,
+            inviteCode: item.household.inviteCode,
+            ownerId: item.household.ownerId,
+            role: item.role.dbValue,
+            createdAt: Value(item.household.createdAt),
+          ),
+      ],
+    );
+  }
+
+  Future<List<UserHousehold>> _readCachedHouseholds(
+    AppDatabase db,
+    String userId,
+  ) async {
+    final rows = await db.getHouseholdsForUser(userId);
+    return [
+      for (final row in rows)
+        UserHousehold(
+          household: Household(
+            id: row.householdId,
+            name: row.name,
+            inviteCode: row.inviteCode,
+            ownerId: row.ownerId,
+            createdAt: row.createdAt,
+          ),
+          role: HouseholdRole.fromString(row.role),
+        ),
+    ];
   }
 }
 

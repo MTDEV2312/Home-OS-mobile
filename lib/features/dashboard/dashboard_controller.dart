@@ -67,32 +67,93 @@ class DashboardController extends Notifier<DashboardState> {
     ref.onDispose(() => disposed = true);
 
     Future.microtask(() async {
-      try {
-        final snapshot = await ref
-            .read(dashboardGatewayProvider)
-            .fetchDashboard(householdId);
-        final db = ref.read(appDatabaseProvider);
-        if (db != null) {
-          await _saveSnapshot(db, householdId, snapshot);
+      final db = ref.read(appDatabaseProvider);
+      final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+      DashboardSnapshot snapshot;
+      var isOffline = !online;
+
+      if (online) {
+        try {
+          snapshot = await ref
+              .read(dashboardGatewayProvider)
+              .fetchDashboard(householdId);
+          if (db != null) {
+            await _saveSnapshot(db, householdId, snapshot);
+          }
+          isOffline = false;
+        } catch (_) {
+          snapshot = db != null
+              ? await _readCachedSnapshot(db, householdId)
+              : const DashboardSnapshot();
+          isOffline = true;
         }
-        if (!disposed) {
-          state = DashboardState(
-            tasks: snapshot.tasks,
-            expenses: snapshot.expenses,
-            budgets: snapshot.budgets,
-            isLoading: false,
-            isOffline: false,
-            referenceDate: now,
-          );
-        }
-      } catch (_) {
-        if (!disposed) {
-          state = DashboardState(isLoading: false, referenceDate: now);
-        }
+      } else {
+        snapshot = db != null
+            ? await _readCachedSnapshot(db, householdId)
+            : const DashboardSnapshot();
+      }
+
+      if (!disposed) {
+        state = DashboardState(
+          tasks: snapshot.tasks,
+          expenses: snapshot.expenses,
+          budgets: snapshot.budgets,
+          isLoading: false,
+          isOffline: isOffline,
+          referenceDate: now,
+        );
       }
     });
 
     return DashboardState(isLoading: true, referenceDate: now);
+  }
+
+  Future<DashboardSnapshot> _readCachedSnapshot(
+    AppDatabase db,
+    String householdId,
+  ) async {
+    final cachedTasks = await db.getTasksForHousehold(householdId);
+    final cachedExpenses = await db.getExpensesForHousehold(householdId);
+    final cachedBudgets = await db.getBudgetsForHousehold(householdId);
+
+    return DashboardSnapshot(
+      tasks: [
+        for (final t in cachedTasks)
+          DashboardTask(
+            id: t.id,
+            householdId: t.householdId,
+            title: t.title,
+            priority: t.priority,
+            status: t.status,
+            dueDate: t.dueDate,
+            assignedTo: t.assignedTo,
+            updatedAt: t.updatedAt,
+          ),
+      ],
+      expenses: [
+        for (final e in cachedExpenses)
+          DashboardExpense(
+            id: e.id,
+            householdId: e.householdId,
+            description: e.description,
+            amount: e.amount,
+            date: e.date,
+            categoryName: e.categoryName,
+            createdAt: e.createdAt,
+          ),
+      ],
+      budgets: [
+        for (final b in cachedBudgets)
+          DashboardBudget(
+            id: b.id,
+            householdId: b.householdId,
+            amount: b.amount,
+            period: b.period,
+            startDate: b.startDate,
+          ),
+      ],
+    );
   }
 
   Future<void> _saveSnapshot(
