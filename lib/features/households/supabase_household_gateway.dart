@@ -1,0 +1,130 @@
+import 'dart:math';
+
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
+
+/// Supabase-backed implementation of [HouseholdGateway].
+class SupabaseHouseholdGateway implements HouseholdGateway {
+  const SupabaseHouseholdGateway(this._client);
+
+  final sb.SupabaseClient _client;
+
+  static const _inviteAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    try {
+      final rows = await _client
+          .from('household_members')
+          .select('household_id, role, households(*)')
+          .eq('user_id', userId);
+
+      final result = <UserHousehold>[];
+      for (final raw in rows) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final nested = row['households'];
+        Map<String, dynamic>? householdMap;
+        if (nested is Map) {
+          householdMap = Map<String, dynamic>.from(nested);
+        } else if (nested is List && nested.isNotEmpty && nested.first is Map) {
+          householdMap = Map<String, dynamic>.from(nested.first as Map);
+        }
+        if (householdMap == null) continue;
+
+        result.add(
+          UserHousehold(
+            household: _parseHousehold(householdMap),
+            role: HouseholdRole.fromString((row['role'] ?? 'MEMBER') as String),
+          ),
+        );
+      }
+      return result;
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'Error al cargar los hogares.',
+      );
+    }
+  }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    try {
+      final inviteCode = _generateInviteCode();
+      final householdRow = await _client
+          .from('households')
+          .insert({
+            'name': name,
+            'invite_code': inviteCode,
+            'owner_id': userId,
+          })
+          .select()
+          .single();
+
+      final household = _parseHousehold(Map<String, dynamic>.from(householdRow));
+
+      await _client.from('household_members').insert({
+        'household_id': household.id,
+        'user_id': userId,
+        'role': 'OWNER',
+      });
+
+      return UserHousehold(
+        household: household,
+        role: HouseholdRole.owner,
+      );
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty ? error.message : 'Error al crear el hogar.',
+      );
+    }
+  }
+
+  static Household _parseHousehold(Map<String, dynamic> map) {
+    final createdAtRaw = map['created_at'] as String?;
+    return Household(
+      id: map['id'] as String,
+      name: (map['name'] ?? '') as String,
+      inviteCode: (map['invite_code'] ?? '') as String,
+      ownerId: (map['owner_id'] ?? '') as String,
+      createdAt:
+          createdAtRaw != null ? DateTime.tryParse(createdAtRaw) : null,
+    );
+  }
+
+  static String _generateInviteCode() {
+    final random = Random.secure();
+    return List.generate(
+      8,
+      (_) => _inviteAlphabet[random.nextInt(_inviteAlphabet.length)],
+    ).join();
+  }
+}
+
+/// SharedPreferences-backed persistence for the active household ID.
+class SharedPreferencesActiveHouseholdStore implements ActiveHouseholdStore {
+  const SharedPreferencesActiveHouseholdStore(this._prefs);
+
+  static const _storageKey = 'homeos-active-household';
+
+  final SharedPreferences _prefs;
+
+  @override
+  Future<String?> readActiveHouseholdId() async {
+    return _prefs.getString(_storageKey);
+  }
+
+  @override
+  Future<void> saveActiveHouseholdId(String? householdId) async {
+    if (householdId == null) {
+      await _prefs.remove(_storageKey);
+      return;
+    }
+    await _prefs.setString(_storageKey, householdId);
+  }
+}

@@ -308,4 +308,69 @@ void main() {
       expect(await store.readActiveHouseholdId(), 'hh-2');
     },
   );
+
+  testWidgets(
+    'creates an additional household from selector and switches to it',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final store = InMemoryActiveHouseholdStore('hh-1');
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(store),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Casa Norte'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('household_switcher_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('create_additional_household_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('household_name_field')),
+        'Quinta Sur',
+      );
+      await tester.tap(find.byKey(const Key('household_create_button')));
+      await tester.pumpAndSettle();
+
+      expect(householdGateway.createCalls, 1);
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.text('Quinta Sur'), findsOneWidget);
+      expect(find.text('Propietario'), findsOneWidget);
+      expect(await store.readActiveHouseholdId(), 'hh-2');
+    },
+  );
 }

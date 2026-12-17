@@ -1,11 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Initial setup screen shown when an authenticated user has no households yet.
+/// Initial setup screen shown when creating or initializing a household.
 class HouseholdSetupScreen extends ConsumerStatefulWidget {
-  const HouseholdSetupScreen({super.key});
+  const HouseholdSetupScreen({
+    super.key,
+    this.allowBack = false,
+  });
+
+  final bool allowBack;
 
   @override
   ConsumerState<HouseholdSetupScreen> createState() =>
@@ -38,6 +44,9 @@ class _HouseholdSetupScreenState extends ConsumerState<HouseholdSetupScreen> {
       await ref
           .read(householdControllerProvider.notifier)
           .createHousehold(_nameController.text.trim());
+      if (mounted && widget.allowBack) {
+        context.go('/');
+      }
     } on HouseholdFailure catch (error) {
       if (mounted) {
         setState(() => _errorMessage = error.message);
@@ -60,6 +69,14 @@ class _HouseholdSetupScreenState extends ConsumerState<HouseholdSetupScreen> {
 
     return Scaffold(
       key: const Key('household_setup_screen'),
+      appBar: widget.allowBack
+          ? AppBar(
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => context.go('/'),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

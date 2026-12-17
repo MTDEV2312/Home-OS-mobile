@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -178,6 +179,16 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                           .switchHousehold(item.household.id);
                     },
                   ),
+                const Divider(),
+                ListTile(
+                  key: const Key('create_additional_household_button'),
+                  leading: const Icon(Icons.add_home_outlined),
+                  title: const Text('Crear nuevo hogar'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    context.go('/household-setup?new=1');
+                  },
+                ),
               ],
             ),
           ),

@@ -7,8 +7,11 @@ import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
+import 'package:home_os_mobile/features/households/supabase_household_gateway.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 
 Future<void> main() async {
@@ -18,12 +21,19 @@ Future<void> main() async {
     url: EnvConfig.supabaseUrl,
     publishableKey: EnvConfig.supabasePublishableKey,
   );
+  final prefs = await SharedPreferences.getInstance();
 
   runApp(
     ProviderScope(
       overrides: [
         authGatewayProvider.overrideWithValue(
           SupabaseAuthGateway(Supabase.instance.client.auth),
+        ),
+        householdGatewayProvider.overrideWithValue(
+          SupabaseHouseholdGateway(Supabase.instance.client),
+        ),
+        activeHouseholdStoreProvider.overrideWithValue(
+          SharedPreferencesActiveHouseholdStore(prefs),
         ),
       ],
       child: HomeOsApp(
@@ -59,6 +69,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final householdState = ref.read(householdControllerProvider);
       final onLogin = state.matchedLocation == '/login';
       final onSetup = state.matchedLocation == '/household-setup';
+      final isAddingNew = state.uri.queryParameters['new'] == '1';
 
       if (!isLoggedIn) {
         return onLogin ? null : '/login';
@@ -70,7 +81,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         if (householdState.households.isEmpty && !onSetup) {
           return '/household-setup';
         }
-        if (householdState.households.isNotEmpty && onSetup) {
+        if (householdState.households.isNotEmpty && onSetup && !isAddingNew) {
           return '/';
         }
       }
@@ -83,7 +94,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/household-setup',
-        builder: (context, state) => const HouseholdSetupScreen(),
+        builder: (context, state) => HouseholdSetupScreen(
+          allowBack: state.uri.queryParameters['new'] == '1',
+        ),
       ),
       GoRoute(
         path: '/',
