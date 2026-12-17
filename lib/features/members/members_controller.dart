@@ -82,6 +82,26 @@ class MembersController extends Notifier<MembersState> {
       isLoading: false,
     );
   }
+
+  /// Removes a non-owner member from the active household.
+  Future<void> removeMember(String userId) async {
+    final householdId =
+        ref.read(householdControllerProvider).activeHousehold?.household.id;
+    if (householdId == null) return;
+
+    await ref.read(householdGatewayProvider).removeMember(
+          householdId: householdId,
+          userId: userId,
+        );
+
+    state = MembersState(
+      members: [
+        for (final member in state.members)
+          if (member.userId != userId) member,
+      ],
+      isLoading: false,
+    );
+  }
 }
 
 final membersControllerProvider =

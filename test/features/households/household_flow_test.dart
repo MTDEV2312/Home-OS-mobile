@@ -83,6 +83,12 @@ class FakeHouseholdGateway implements HouseholdGateway {
     required String userId,
     required HouseholdRole newRole,
   }) async {}
+
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {}
 }
 
 void main() {

@@ -15,6 +15,7 @@ class MembersScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(membersControllerProvider);
     final activeHousehold = ref.watch(householdControllerProvider).activeHousehold;
+    final currentUserId = ref.watch(currentAuthUserProvider)?.id;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final canInvite = activeHousehold != null &&
@@ -194,6 +195,23 @@ class MembersScreen extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
+                                if (canManage &&
+                                    member.role != HouseholdRole.owner &&
+                                    member.userId != currentUserId)
+                                  IconButton(
+                                    key: Key('remove_member_${member.userId}'),
+                                    tooltip: 'Expulsar miembro',
+                                    icon: Icon(
+                                      Icons.person_remove_outlined,
+                                      color: colors.error,
+                                    ),
+                                    onPressed: () => _confirmRemoveMember(
+                                      context,
+                                      ref,
+                                      member,
+                                      displayName,
+                                    ),
+                                  ),
                               ],
                             ),
                           );
@@ -201,6 +219,48 @@ class MembersScreen extends ConsumerWidget {
                       ),
       ),
     );
+  }
+
+  Future<void> _confirmRemoveMember(
+    BuildContext context,
+    WidgetRef ref,
+    HouseholdMemberDetails member,
+    String displayName,
+  ) async {
+    final colors = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('confirm_remove_member_dialog'),
+          title: const Text('Expulsar miembro'),
+          content: Text(
+            '¿Seguro que querés expulsar a $displayName de este hogar?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const Key('confirm_remove_member_button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Expulsar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      await ref
+          .read(membersControllerProvider.notifier)
+          .removeMember(member.userId);
+    }
   }
 }
 

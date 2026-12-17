@@ -53,6 +53,7 @@ class FakeHouseholdGateway implements HouseholdGateway {
   final List<UserHousehold> _households;
   final Map<String, List<HouseholdMemberDetails>> _membersByHousehold;
   int updateRoleCalls = 0;
+  int removeMemberCalls = 0;
 
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
@@ -107,6 +108,20 @@ class FakeHouseholdGateway implements HouseholdGateway {
           )
         else
           m,
+    ];
+  }
+
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {
+    removeMemberCalls += 1;
+    final list = _membersByHousehold[householdId];
+    if (list == null) return;
+    _membersByHousehold[householdId] = [
+      for (final m in list)
+        if (m.userId != userId) m,
     ];
   }
 }
@@ -363,6 +378,95 @@ void main() {
 
       expect(householdGateway.updateRoleCalls, 2);
       expect(find.text('Miembro'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'allows owner or admin to remove a non-owner member after confirmation',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'mem-1',
+              userId: 'user-1',
+              role: HouseholdRole.owner,
+              name: 'Ana Terán',
+              email: 'ana@test.invalid',
+            ),
+            HouseholdMemberDetails(
+              memberId: 'mem-2',
+              userId: 'user-2',
+              role: HouseholdRole.member,
+              name: 'Luis Gómez',
+              email: 'luis@test.invalid',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_members_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('remove_member_user-2')), findsOneWidget);
+      expect(find.byKey(const Key('remove_member_user-1')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('remove_member_user-2')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('confirm_remove_member_dialog')),
+        findsOneWidget,
+      );
+      expect(householdGateway.removeMemberCalls, 0);
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(householdGateway.removeMemberCalls, 0);
+      expect(find.text('Luis Gómez'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('remove_member_user-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_remove_member_button')));
+      await tester.pumpAndSettle();
+
+      expect(householdGateway.removeMemberCalls, 1);
+      expect(find.text('Luis Gómez'), findsNothing);
+      expect(find.text('Ana Terán'), findsOneWidget);
     },
   );
 }

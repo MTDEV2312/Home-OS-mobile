@@ -52,6 +52,12 @@ class _SeededHouseholdGateway implements HouseholdGateway {
     required String userId,
     required HouseholdRole newRole,
   }) async {}
+
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {}
 }
 
 class FakeAuthGateway implements AuthGateway {

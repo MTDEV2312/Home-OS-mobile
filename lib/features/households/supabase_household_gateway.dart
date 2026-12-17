@@ -138,6 +138,26 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
     }
   }
 
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {
+    try {
+      await _client
+          .from('household_members')
+          .delete()
+          .eq('household_id', householdId)
+          .eq('user_id', userId);
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'Error al expulsar al miembro.',
+      );
+    }
+  }
+
   static Household _parseHousehold(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     return Household(

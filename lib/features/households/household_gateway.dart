@@ -105,6 +105,10 @@ abstract class HouseholdGateway {
     required String userId,
     required HouseholdRole newRole,
   });
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  });
 }
 
 /// Local persistence contract for the active household selection.
