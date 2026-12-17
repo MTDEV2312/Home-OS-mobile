@@ -1,0 +1,40 @@
+# HomeOS Mobile — Project Context & Stack
+
+## Context
+Flutter mobile port of HomeOS (web application), sharing its existing Supabase backend:
+- **Auth**: Email/password, email verification, password reset, and `user_metadata` profile.
+- **Database**: PostgreSQL with PostgREST, RPCs (`join_household_by_invite_code`, `get_household_members_details`), and Row-Level Security (RLS) scoped by `household_id`.
+- **Storage**: `avatars` and `household-documents` buckets protected by `storage.objects` RLS policies.
+- **Realtime**: `postgres_changes` subscriptions.
+- **Scope**: All authenticated operational modules (Auth/Profile, Households/Members, Dashboard/Notifications, Tasks, Shopping Lists, Expenses/Budgets, Inventory, Maintenance, Documents, Reports, Settings). Excludes the public landing page and direct Resend support email sending.
+
+## Stack
+- **UI & Theme**: Flutter Material 3, `google_fonts` (`Manrope`, `DM Mono`)
+- **Backend**: `supabase_flutter`
+- **Offline Cache & Sync**: `drift` (SQLite), `connectivity_plus`
+- **State & Routing**: `flutter_riverpod`, `go_router`
+- **Feature Packages**: `fl_chart` (reports), `qr_flutter` & `mobile_scanner` (household invites), `file_picker` & `image_picker` (documents & avatars), `printing` & `pdf` (report export)
+
+## Architectural Constraints (Expensive Decisions)
+- **Multi-tenant**: Multiple households per user, isolated by `household_id` and enforced via Supabase RLS.
+- **Roles & Permissions**: `OWNER`, `ADMIN`, `MEMBER` per household.
+- **Offline-first & Sync**: Local SQLite cache for reading and editing without internet, synchronizing pending changes upon reconnection.
+- **Locale & Currency**: Spanish only and single currency (matching the web app).
+
+## Environment Variables & Security
+- `env.example.json` is the committed template; copy it to gitignored `env.json` for local values and pass `--dart-define-from-file=env.json` when running or building.
+- `lib/core/config/env_config.dart` reads `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as compile-time constants with `const String.fromEnvironment(...)`.
+- Compile-time defines (`--dart-define` / `--dart-define-from-file`) embed values into the compiled binary. This is acceptable only for public Supabase client keys, because security is enforced by Auth + Postgres RLS.
+- Never include server secrets (`service_role`, `RESEND_API_KEY`, etc.) in the Flutter app.
+
+## Design Tokens (Web Parity)
+- **Theme Modes**: Light, Dark, System.
+- **Typography**: `Manrope` (UI), `DM Mono` (amounts, metrics, codes).
+- **Light Palette**:
+  - Background: `#F5F4EF` | Surface: `#FFFFFF` | Surface Dim: `#EEF0EA` | Surface Container: `#ECEADB` | Surface Container High: `#E5DCC8`
+  - Ink (On-Surface): `#181817` | Muted: `#77766E` | Line (Outline Variant): `#D9D8D0`
+  - Primary (Olive): `#9D9652` | Primary Soft: `#ECEADB` | Sage: `#C7CDBE` | Softblue: `#BBD9DC` | Sand: `#E5DCC8` | Error (Terracotta): `#C97963`
+- **Dark Palette**:
+  - Background: `#151613` | Surface: `#1D1E1A` | Surface-2: `#252620` | Olive Soft: `#2A2B1F`
+  - Ink (On-Surface): `#F1F0E9` | Muted: `#A8A79F` | Line (Outline Variant): `#34352F`
+  - Primary (Olive): `#B1A75D` | Sage: `#8B9682` | Softblue: `#76999E` | Sand: `#CFC5A9` | Error (Terracotta): `#B86E5A`
