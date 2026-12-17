@@ -1,0 +1,67 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+
+/// Reactive current authenticated user backed by [AuthGateway].
+class CurrentAuthUserNotifier extends Notifier<AuthUser?> {
+  @override
+  AuthUser? build() {
+    final gateway = ref.watch(authGatewayProvider);
+    final subscription = gateway.onAuthStateChange.listen((user) {
+      state = user;
+    });
+    ref.onDispose(subscription.cancel);
+    return gateway.currentUser;
+  }
+}
+
+final currentAuthUserProvider =
+    NotifierProvider<CurrentAuthUserNotifier, AuthUser?>(
+  CurrentAuthUserNotifier.new,
+);
+
+/// State of the user's households.
+class HouseholdState {
+  const HouseholdState({
+    this.households = const [],
+    this.isLoading = false,
+  });
+
+  final List<UserHousehold> households;
+  final bool isLoading;
+}
+
+/// Loads and manages the authenticated user's households.
+class HouseholdController extends Notifier<HouseholdState> {
+  @override
+  HouseholdState build() {
+    final user = ref.watch(currentAuthUserProvider);
+    if (user == null) {
+      return const HouseholdState();
+    }
+
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+
+    Future.microtask(() async {
+      try {
+        final list =
+            await ref.read(householdGatewayProvider).getUserHouseholds(user.id);
+        if (!disposed) {
+          state = HouseholdState(households: list, isLoading: false);
+        }
+      } catch (_) {
+        if (!disposed) {
+          state = const HouseholdState(isLoading: false);
+        }
+      }
+    });
+
+    return const HouseholdState(isLoading: true);
+  }
+}
+
+final householdControllerProvider =
+    NotifierProvider<HouseholdController, HouseholdState>(
+  HouseholdController.new,
+);

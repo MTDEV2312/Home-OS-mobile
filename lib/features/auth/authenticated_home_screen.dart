@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Minimal authenticated home view displaying active session details.
@@ -8,6 +9,13 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final householdState = ref.watch(householdControllerProvider);
+    if (householdState.isLoading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     final user = ref.watch(authGatewayProvider).currentUser;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;

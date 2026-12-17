@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/core/config/env_config.dart';
@@ -8,6 +6,8 @@ import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/households/household_setup_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 
@@ -34,39 +34,56 @@ Future<void> main() async {
   );
 }
 
-class _AuthRefreshListenable extends ChangeNotifier {
-  _AuthRefreshListenable(Stream<AuthUser?> stream) {
-    _subscription = stream.listen((_) => notifyListeners());
-  }
-
-  late final StreamSubscription<AuthUser?> _subscription;
-
-  @override
-  void dispose() {
-    _subscription.cancel();
-    super.dispose();
-  }
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
 }
 
-/// Application router that guards routes based on authentication state.
+/// Application router that guards routes based on auth and household state.
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final gateway = ref.watch(authGatewayProvider);
-  final refreshListenable = _AuthRefreshListenable(gateway.onAuthStateChange);
+  final refreshNotifier = _RouterRefreshNotifier();
+
+  ref.listen<AuthUser?>(
+    currentAuthUserProvider,
+    (_, _) => refreshNotifier.refresh(),
+  );
+  ref.listen<HouseholdState>(
+    householdControllerProvider,
+    (_, _) => refreshNotifier.refresh(),
+  );
 
   final router = GoRouter(
     initialLocation: '/',
-    refreshListenable: refreshListenable,
+    refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final isLoggedIn = gateway.currentUser != null;
+      final isLoggedIn = ref.read(currentAuthUserProvider) != null;
+      final householdState = ref.read(householdControllerProvider);
       final onLogin = state.matchedLocation == '/login';
-      if (!isLoggedIn && !onLogin) return '/login';
-      if (isLoggedIn && onLogin) return '/';
+      final onSetup = state.matchedLocation == '/household-setup';
+
+      if (!isLoggedIn) {
+        return onLogin ? null : '/login';
+      }
+      if (onLogin) {
+        return '/';
+      }
+      if (!householdState.isLoading) {
+        if (householdState.households.isEmpty && !onSetup) {
+          return '/household-setup';
+        }
+        if (householdState.households.isNotEmpty && onSetup) {
+          return '/';
+        }
+      }
       return null;
     },
     routes: [
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/household-setup',
+        builder: (context, state) => const HouseholdSetupScreen(),
       ),
       GoRoute(
         path: '/',
@@ -77,7 +94,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   ref.onDispose(() {
     router.dispose();
-    refreshListenable.dispose();
+    refreshNotifier.dispose();
   });
 
   return router;

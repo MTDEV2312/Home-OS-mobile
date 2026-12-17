@@ -1,0 +1,86 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({AuthUser? initialUser}) : _currentUser = initialUser;
+
+  AuthUser? _currentUser;
+  final _controller = StreamController<AuthUser?>.broadcast();
+
+  @override
+  AuthUser? get currentUser => _currentUser;
+
+  @override
+  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
+
+  @override
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    _currentUser = AuthUser(id: 'user-1', email: email);
+    _controller.add(_currentUser);
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeHouseholdGateway implements HouseholdGateway {
+  FakeHouseholdGateway({List<UserHousehold> households = const []})
+      : _households = List.of(households);
+
+  final List<UserHousehold> _households;
+
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    return List.of(_households);
+  }
+}
+
+void main() {
+  testWidgets(
+    'shows household setup when authenticated user belongs to no households',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(households: const []);
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+      expect(find.text('Tu hogar'), findsOneWidget);
+      expect(find.byKey(const Key('household_name_field')), findsOneWidget);
+      expect(find.byKey(const Key('household_create_button')), findsOneWidget);
+      expect(find.byKey(const Key('auth_home_screen')), findsNothing);
+    },
+  );
+}

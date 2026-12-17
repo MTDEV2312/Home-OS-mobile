@@ -3,8 +3,26 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _SeededHouseholdGateway implements HouseholdGateway {
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    return const [
+      UserHousehold(
+        household: Household(
+          id: 'hh-1',
+          name: 'Casa Test',
+          inviteCode: 'TEST1234',
+          ownerId: 'user-1',
+        ),
+        role: HouseholdRole.owner,
+      ),
+    ];
+  }
+}
 
 class FakeAuthGateway implements AuthGateway {
   FakeAuthGateway({AuthUser? initialUser, this.signInError, this.signedInUser})
@@ -57,7 +75,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+        overrides: [
+          authGatewayProvider.overrideWithValue(fakeGateway),
+          householdGatewayProvider.overrideWithValue(_SeededHouseholdGateway()),
+        ],
         child: const HomeOsApp(),
       ),
     );
@@ -83,7 +104,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          overrides: [
+            authGatewayProvider.overrideWithValue(fakeGateway),
+            householdGatewayProvider.overrideWithValue(
+              _SeededHouseholdGateway(),
+            ),
+          ],
           child: const HomeOsApp(),
         ),
       );
@@ -114,7 +140,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+        overrides: [
+          authGatewayProvider.overrideWithValue(fakeGateway),
+          householdGatewayProvider.overrideWithValue(_SeededHouseholdGateway()),
+        ],
         child: const HomeOsApp(),
       ),
     );
@@ -148,7 +177,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          overrides: [
+            authGatewayProvider.overrideWithValue(fakeGateway),
+            householdGatewayProvider.overrideWithValue(
+              _SeededHouseholdGateway(),
+            ),
+          ],
           child: const HomeOsApp(),
         ),
       );
@@ -186,7 +220,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          overrides: [
+            authGatewayProvider.overrideWithValue(fakeGateway),
+            householdGatewayProvider.overrideWithValue(
+              _SeededHouseholdGateway(),
+            ),
+          ],
           child: const HomeOsApp(),
         ),
       );
@@ -224,7 +263,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          overrides: [
+            authGatewayProvider.overrideWithValue(fakeGateway),
+            householdGatewayProvider.overrideWithValue(
+              _SeededHouseholdGateway(),
+            ),
+          ],
           child: const HomeOsApp(),
         ),
       );
