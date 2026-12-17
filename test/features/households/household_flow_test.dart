@@ -83,4 +83,49 @@ void main() {
       expect(find.byKey(const Key('auth_home_screen')), findsNothing);
     },
   );
+
+  testWidgets(
+    'validates empty or short household name before creating',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(households: const []);
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('household_create_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('El nombre es requerido'), findsOneWidget);
+      expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('household_name_field')),
+        'A',
+      );
+      await tester.tap(find.byKey(const Key('household_create_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('El nombre debe tener al menos 2 caracteres'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+    },
+  );
 }
