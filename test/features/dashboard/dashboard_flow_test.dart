@@ -386,4 +386,179 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'switches dashboard data when changing active household without leaking data between households',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+          UserHousehold(
+            household: Household(
+              id: 'hh-2',
+              name: 'Depto Centro',
+              inviteCode: 'CENTRO99',
+              ownerId: 'user-2',
+            ),
+            role: HouseholdRole.admin,
+          ),
+        ],
+      );
+      final dashboardGateway = FakeDashboardGateway(
+        snapshots: const {
+          'hh-1': DashboardSnapshot(
+            tasks: [
+              DashboardTask(
+                id: 'task-1',
+                householdId: 'hh-1',
+                title: 'Lavar auto',
+                priority: 'MEDIUM',
+                status: 'PENDING',
+              ),
+            ],
+            expenses: [
+              DashboardExpense(
+                id: 'exp-1',
+                householdId: 'hh-1',
+                description: 'Ferretería',
+                amount: 80.0,
+                date: '2026-12-16',
+              ),
+            ],
+            budgets: [
+              DashboardBudget(
+                id: 'bud-1',
+                householdId: 'hh-1',
+                amount: 500.0,
+                period: 'MONTHLY',
+                startDate: '2026-12-01',
+              ),
+            ],
+          ),
+          'hh-2': DashboardSnapshot(
+            tasks: [
+              DashboardTask(
+                id: 'task-2',
+                householdId: 'hh-2',
+                title: 'Regar plantas',
+                priority: 'LOW',
+                status: 'PENDING',
+              ),
+            ],
+            expenses: [
+              DashboardExpense(
+                id: 'exp-2',
+                householdId: 'hh-2',
+                description: 'Verdulería',
+                amount: 40.0,
+                date: '2026-12-16',
+              ),
+            ],
+            budgets: [
+              DashboardBudget(
+                id: 'bud-2',
+                householdId: 'hh-2',
+                amount: 250.0,
+                period: 'MONTHLY',
+                startDate: '2026-12-01',
+              ),
+            ],
+          ),
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 16)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Casa Norte'), findsOneWidget);
+      expect(find.text('Lavar auto'), findsOneWidget);
+      expect(find.text('Ferretería'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_budget')),
+          matching: find.text(r'$ 500'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_spent')),
+          matching: find.text(r'$ 80'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Regar plantas'), findsNothing);
+      expect(find.text('Verdulería'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('household_switcher_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('household_option_hh-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Depto Centro'), findsOneWidget);
+      expect(find.text('Regar plantas'), findsOneWidget);
+      expect(find.text('Verdulería'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_budget')),
+          matching: find.text(r'$ 250'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_spent')),
+          matching: find.text(r'$ 40'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Lavar auto'), findsNothing);
+      expect(find.text('Ferretería'), findsNothing);
+
+      expect(
+        (await db.getTasksForHousehold('hh-1')).map((t) => t.title),
+        ['Lavar auto'],
+      );
+      expect(
+        (await db.getTasksForHousehold('hh-2')).map((t) => t.title),
+        ['Regar plantas'],
+      );
+    },
+  );
 }
