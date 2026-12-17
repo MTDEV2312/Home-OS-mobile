@@ -97,4 +97,34 @@ void main() {
       expect(fakeGateway.signInCalls, 0);
     },
   );
+
+  testWidgets('toggles password visibility on login screen', (tester) async {
+    final fakeGateway = FakeAuthGateway();
+    addTearDown(fakeGateway.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+        child: const HomeOsApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    EditableText passwordEditable() => tester.widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const Key('login_password_field')),
+            matching: find.byType(EditableText),
+          ),
+        );
+
+    expect(passwordEditable().obscureText, isTrue);
+
+    await tester.tap(find.byKey(const Key('login_toggle_password_visibility')));
+    await tester.pump();
+    expect(passwordEditable().obscureText, isFalse);
+
+    await tester.tap(find.byKey(const Key('login_toggle_password_visibility')));
+    await tester.pump();
+    expect(passwordEditable().obscureText, isTrue);
+  });
 }
