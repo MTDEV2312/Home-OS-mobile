@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/core/config/env_config.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/core/theme/app_theme.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/supabase_dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
@@ -23,6 +26,7 @@ Future<void> main() async {
     publishableKey: EnvConfig.supabasePublishableKey,
   );
   final prefs = await SharedPreferences.getInstance();
+  final database = AppDatabase();
 
   runApp(
     ProviderScope(
@@ -35,6 +39,13 @@ Future<void> main() async {
         ),
         activeHouseholdStoreProvider.overrideWithValue(
           SharedPreferencesActiveHouseholdStore(prefs),
+        ),
+        appDatabaseProvider.overrideWithValue(database),
+        dashboardGatewayProvider.overrideWithValue(
+          SupabaseDashboardGateway(Supabase.instance.client),
+        ),
+        connectivityMonitorProvider.overrideWithValue(
+          ConnectivityPlusMonitor(),
         ),
       ],
       child: HomeOsApp(

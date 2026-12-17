@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -49,64 +51,101 @@ class DashboardState {
     }
     return budgets.first.amount;
   }
+
+  double get budgetProgress =>
+      monthlyBudget > 0 ? (monthlySpent / monthlyBudget).clamp(0.0, 1.0) : 0.0;
+
+  double get availableBudget {
+    final diff = monthlyBudget - monthlySpent;
+    return diff > 0 ? diff : 0.0;
+  }
 }
 
 /// Loads dashboard summary for the active household and persists it to SQLite.
 class DashboardController extends Notifier<DashboardState> {
+  bool _disposed = false;
+
   @override
   DashboardState build() {
     final now = ref.watch(clockProvider)();
     final householdId = ref.watch(
       householdControllerProvider.select((s) => s.activeHousehold?.household.id),
     );
+    _disposed = false;
+
+    final connectivitySub = ref
+        .read(connectivityMonitorProvider)
+        .onStatusChange
+        .listen((online) {
+          if (online && !_disposed) {
+            refresh();
+          }
+        });
+
+    ref.onDispose(() {
+      _disposed = true;
+      connectivitySub.cancel();
+    });
+
     if (householdId == null) {
       return DashboardState(referenceDate: now);
     }
 
-    var disposed = false;
-    ref.onDispose(() => disposed = true);
+    Future.microtask(() => _load(householdId, now));
+    return DashboardState(isLoading: true, referenceDate: now);
+  }
 
-    Future.microtask(() async {
-      final db = ref.read(appDatabaseProvider);
-      final online = await ref.read(connectivityMonitorProvider).isOnline();
+  /// Refreshes dashboard data for the active household from remote or cache.
+  Future<void> refresh() async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null || _disposed) return;
 
-      DashboardSnapshot snapshot;
-      var isOffline = !online;
+    final now = ref.read(clockProvider)();
+    await _load(householdId, now);
+  }
 
-      if (online) {
-        try {
-          snapshot = await ref
-              .read(dashboardGatewayProvider)
-              .fetchDashboard(householdId);
-          if (db != null) {
-            await _saveSnapshot(db, householdId, snapshot);
-          }
-          isOffline = false;
-        } catch (_) {
-          snapshot = db != null
-              ? await _readCachedSnapshot(db, householdId)
-              : const DashboardSnapshot();
-          isOffline = true;
+  Future<void> _load(String householdId, DateTime now) async {
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+    DashboardSnapshot snapshot;
+    var isOffline = !online;
+
+    if (online) {
+      try {
+        snapshot = await ref
+            .read(dashboardGatewayProvider)
+            .fetchDashboard(householdId);
+        if (db != null) {
+          await _saveSnapshot(db, householdId, snapshot);
         }
-      } else {
+        isOffline = false;
+      } catch (_) {
         snapshot = db != null
             ? await _readCachedSnapshot(db, householdId)
             : const DashboardSnapshot();
+        isOffline = true;
       }
+    } else {
+      snapshot = db != null
+          ? await _readCachedSnapshot(db, householdId)
+          : const DashboardSnapshot();
+    }
 
-      if (!disposed) {
-        state = DashboardState(
-          tasks: snapshot.tasks,
-          expenses: snapshot.expenses,
-          budgets: snapshot.budgets,
-          isLoading: false,
-          isOffline: isOffline,
-          referenceDate: now,
-        );
-      }
-    });
-
-    return DashboardState(isLoading: true, referenceDate: now);
+    if (!_disposed) {
+      state = DashboardState(
+        tasks: snapshot.tasks,
+        expenses: snapshot.expenses,
+        budgets: snapshot.budgets,
+        isLoading: false,
+        isOffline: isOffline,
+        referenceDate: now,
+      );
+    }
   }
 
   Future<DashboardSnapshot> _readCachedSnapshot(
@@ -204,5 +243,5 @@ class DashboardController extends Notifier<DashboardState> {
 
 final dashboardControllerProvider =
     NotifierProvider<DashboardController, DashboardState>(
-  DashboardController.new,
-);
+      DashboardController.new,
+    );

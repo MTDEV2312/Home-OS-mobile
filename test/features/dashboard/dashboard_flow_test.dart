@@ -93,7 +93,11 @@ class FakeDashboardGateway implements DashboardGateway {
   }) : _snapshots = Map.of(snapshots);
 
   final Map<String, DashboardSnapshot> _snapshots;
-  final bool shouldFail;
+  bool shouldFail;
+
+  void setSnapshot(String householdId, DashboardSnapshot snapshot) {
+    _snapshots[householdId] = snapshot;
+  }
 
   @override
   Future<DashboardSnapshot> fetchDashboard(String householdId) async {
@@ -107,6 +111,11 @@ class FakeConnectivityMonitor implements ConnectivityMonitor {
 
   bool online;
   final _controller = StreamController<bool>.broadcast();
+
+  void setOnline(bool value) {
+    online = value;
+    _controller.add(value);
+  }
 
   @override
   Future<bool> isOnline() async => online;
@@ -559,6 +568,169 @@ void main() {
         (await db.getTasksForHousehold('hh-2')).map((t) => t.title),
         ['Regar plantas'],
       );
+    },
+  );
+
+  testWidgets(
+    'refreshes dashboard and updates local cache when connectivity returns or user triggers refresh',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceDashboardSnapshot(
+        householdId: 'hh-1',
+        tasks: [
+          CachedTasksCompanion.insert(
+            id: 'task-1',
+            householdId: 'hh-1',
+            title: 'Dato viejo',
+            priority: 'MEDIUM',
+            status: 'PENDING',
+          ),
+        ],
+        expenses: [
+          CachedExpensesCompanion.insert(
+            id: 'exp-1',
+            householdId: 'hh-1',
+            description: 'Café',
+            amount: 10.0,
+            date: '2026-12-16',
+          ),
+        ],
+        budgets: [
+          CachedBudgetsCompanion.insert(
+            id: 'bud-1',
+            householdId: 'hh-1',
+            amount: 400.0,
+            period: 'MONTHLY',
+            startDate: '2026-12-01',
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final dashboardGateway = FakeDashboardGateway(shouldFail: true);
+      final connectivity = FakeConnectivityMonitor(online: false);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 16)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('offline_banner')), findsOneWidget);
+      expect(find.text('Dato viejo'), findsOneWidget);
+
+      dashboardGateway.shouldFail = false;
+      dashboardGateway.setSnapshot(
+        'hh-1',
+        const DashboardSnapshot(
+          tasks: [
+            DashboardTask(
+              id: 'task-2',
+              householdId: 'hh-1',
+              title: 'Dato sincronizado',
+              priority: 'HIGH',
+              status: 'PENDING',
+            ),
+          ],
+          expenses: [
+            DashboardExpense(
+              id: 'exp-2',
+              householdId: 'hh-1',
+              description: 'Super nuevo',
+              amount: 95.0,
+              date: '2026-12-16',
+            ),
+          ],
+          budgets: [
+            DashboardBudget(
+              id: 'bud-2',
+              householdId: 'hh-1',
+              amount: 600.0,
+              period: 'MONTHLY',
+              startDate: '2026-12-01',
+            ),
+          ],
+        ),
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('offline_banner')), findsNothing);
+      expect(find.text('Dato sincronizado'), findsOneWidget);
+      expect(find.text('Super nuevo'), findsOneWidget);
+      expect(find.text('Dato viejo'), findsNothing);
+      expect((await db.getTasksForHousehold('hh-1')).map((t) => t.title), [
+        'Dato sincronizado',
+      ]);
+
+      dashboardGateway.setSnapshot(
+        'hh-1',
+        const DashboardSnapshot(
+          tasks: [
+            DashboardTask(
+              id: 'task-3',
+              householdId: 'hh-1',
+              title: 'Dato actualizado manualmente',
+              priority: 'LOW',
+              status: 'PENDING',
+            ),
+          ],
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('dashboard_refresh_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dato actualizado manualmente'), findsOneWidget);
+      expect((await db.getTasksForHousehold('hh-1')).map((t) => t.title), [
+        'Dato actualizado manualmente',
+      ]);
     },
   );
 }
