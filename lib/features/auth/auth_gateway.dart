@@ -1,5 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Authentication error with a user-facing message.
+class AuthFailure implements Exception {
+  const AuthFailure(this.message);
+
+  final String message;
+}
+
 /// Minimal authenticated user model for session display.
 class AuthUser {
   const AuthUser({

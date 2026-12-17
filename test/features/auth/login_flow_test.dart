@@ -7,6 +7,9 @@ import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({this.signInError});
+
+  final AuthFailure? signInError;
   AuthUser? _currentUser;
   int signInCalls = 0;
   final _controller = StreamController<AuthUser?>.broadcast();
@@ -23,6 +26,9 @@ class FakeAuthGateway implements AuthGateway {
     required String password,
   }) async {
     signInCalls += 1;
+    if (signInError != null) {
+      throw signInError!;
+    }
     _currentUser = AuthUser(id: 'user-1', email: email);
     _controller.add(_currentUser);
   }
@@ -127,4 +133,38 @@ void main() {
     await tester.pump();
     expect(passwordEditable().obscureText, isTrue);
   });
+
+  testWidgets(
+    'shows error message and stays on login when credentials fail',
+    (tester) async {
+      final fakeGateway = FakeAuthGateway(
+        signInError: const AuthFailure('Credenciales inválidas.'),
+      );
+      addTearDown(fakeGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('login_email_field')),
+        'usuario@test.invalid',
+      );
+      await tester.enterText(
+        find.byKey(const Key('login_password_field')),
+        'clave123',
+      );
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.pumpAndSettle();
+
+      expect(fakeGateway.signInCalls, 1);
+      expect(find.byKey(const Key('login_error_banner')), findsOneWidget);
+      expect(find.text('Credenciales inválidas.'), findsOneWidget);
+      expect(find.byKey(const Key('login_email_field')), findsOneWidget);
+    },
+  );
 }
