@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Minimal authenticated home view displaying active household and session details.
+/// Home dashboard displaying active household summary, metrics, tasks, and expenses.
 class AuthenticatedHomeScreen extends ConsumerWidget {
   const AuthenticatedHomeScreen({super.key});
 
@@ -19,129 +20,243 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
 
     final user = ref.watch(authGatewayProvider).currentUser;
     final activeHousehold = householdState.activeHousehold;
+    final dashboardState = ref.watch(dashboardControllerProvider);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final displayName = user?.name?.trim();
+    final recentExpenses = dashboardState.currentMonthExpenses.take(4).toList();
 
     return Scaffold(
       key: const Key('auth_home_screen'),
       appBar: AppBar(
         title: const Text('HomeOS'),
+        actions: [
+          IconButton(
+            key: const Key('logout_button'),
+            tooltip: 'Cerrar sesión',
+            onPressed: () => ref.read(authGatewayProvider).signOut(),
+            icon: const Icon(Icons.logout),
+          ),
+        ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            if (activeHousehold != null) ...[
-              Card(
-                elevation: 0,
-                color: colors.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: colors.outlineVariant),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (user != null) ...[
+                if (displayName != null && displayName.isNotEmpty)
+                  Text(
+                    displayName,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                Text(
+                  user.email,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                const SizedBox(height: 16),
+              ],
+              if (activeHousehold != null) ...[
+                Card(
+                  elevation: 0,
+                  color: colors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(color: colors.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Hogar activo',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          activeHousehold.household.name,
+                          key: const Key('active_household_name'),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          activeHousehold.role.label,
+                          key: const Key('active_household_role'),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              key: const Key('household_switcher_button'),
+                              onPressed: () => _showHouseholdSwitcher(
+                                context,
+                                ref,
+                                householdState,
+                              ),
+                              icon: const Icon(Icons.swap_horiz),
+                              label: const Text('Cambiar hogar'),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('open_members_button'),
+                              onPressed: () => context.go('/members'),
+                              icon: const Icon(Icons.group_outlined),
+                              label: const Text('Miembros'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (dashboardState.isLoading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else ...[
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1.65,
                     children: [
-                      Text(
-                        'Hogar activo',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          letterSpacing: 1.2,
-                        ),
+                      _MetricCard(
+                        key: const Key('metric_pending_tasks'),
+                        label: 'Tareas pendientes',
+                        value: '${dashboardState.pendingTasksCount}',
                       ),
-                      const SizedBox(height: 12),
-                      Text(
-                        activeHousehold.household.name,
-                        key: const Key('active_household_name'),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      _MetricCard(
+                        key: const Key('metric_monthly_expenses'),
+                        label: 'Gastos del mes',
+                        value: '${dashboardState.currentMonthExpenses.length}',
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        activeHousehold.role.label,
-                        key: const Key('active_household_role'),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
+                      _MetricCard(
+                        key: const Key('metric_monthly_budget'),
+                        label: 'Presupuesto mensual',
+                        value: dashboardState.monthlyBudget > 0
+                            ? _formatAmount(dashboardState.monthlyBudget)
+                            : 'Sin definir',
                       ),
-                      const SizedBox(height: 16),
-                      OutlinedButton.icon(
-                        key: const Key('household_switcher_button'),
-                        onPressed: () =>
-                            _showHouseholdSwitcher(context, ref, householdState),
-                        icon: const Icon(Icons.swap_horiz),
-                        label: const Text('Cambiar hogar'),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        key: const Key('open_members_button'),
-                        onPressed: () => context.go('/members'),
-                        icon: const Icon(Icons.group_outlined),
-                        label: const Text('Miembros'),
+                      _MetricCard(
+                        key: const Key('metric_monthly_spent'),
+                        label: 'Gastado este mes',
+                        value: _formatAmount(dashboardState.monthlySpent),
                       ),
                     ],
                   ),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            Card(
-              elevation: 0,
-              color: colors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Sesión activa',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (displayName != null && displayName.isNotEmpty) ...[
-                      Text(
-                        displayName,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                  const SizedBox(height: 16),
+                  _DashboardSectionCard(
+                    title: 'Tareas pendientes',
+                    emptyMessage: 'No hay tareas pendientes.',
+                    children: [
+                      for (final task in dashboardState.pendingTasks)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  task.title,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  task.priorityLabel,
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
                     ],
-                    if (user != null)
-                      Text(
-                        user.email,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 16),
+                  _DashboardSectionCard(
+                    title: 'Gastos recientes',
+                    emptyMessage: 'No hay gastos registrados este mes.',
+                    children: [
+                      for (final expense in recentExpenses)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      expense.description,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    Text(
+                                      expense.categoryName ?? 'General',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                _formatAmount(expense.amount),
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    const SizedBox(height: 20),
-                    OutlinedButton.icon(
-                      key: const Key('logout_button'),
-                      onPressed: () => ref.read(authGatewayProvider).signOut(),
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Cerrar sesión'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+                    ],
+                  ),
+                ],
+              ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  static String _formatAmount(double amount) {
+    if (amount == amount.roundToDouble()) {
+      return '\$ ${amount.toInt()}';
+    }
+    return '\$ ${amount.toStringAsFixed(2)}';
   }
 
   void _showHouseholdSwitcher(
@@ -201,6 +316,107 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _MetricCard extends StatelessWidget {
+  const _MetricCard({
+    super.key,
+    required this.label,
+    required this.value,
+  });
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DashboardSectionCard extends StatelessWidget {
+  const _DashboardSectionCard({
+    required this.title,
+    required this.emptyMessage,
+    required this.children,
+  });
+
+  final String title;
+  final String emptyMessage;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Card(
+      elevation: 0,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (children.isEmpty)
+              Text(
+                emptyMessage,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              )
+            else
+              ...children,
+          ],
+        ),
+      ),
     );
   }
 }

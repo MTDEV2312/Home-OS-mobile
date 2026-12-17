@@ -1,0 +1,268 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({AuthUser? initialUser}) : _currentUser = initialUser;
+
+  AuthUser? _currentUser;
+  final _controller = StreamController<AuthUser?>.broadcast();
+
+  @override
+  AuthUser? get currentUser => _currentUser;
+
+  @override
+  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
+
+  @override
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    _currentUser = AuthUser(id: 'user-1', email: email);
+    _controller.add(_currentUser);
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeHouseholdGateway implements HouseholdGateway {
+  FakeHouseholdGateway({List<UserHousehold> households = const []})
+      : _households = List.of(households);
+
+  final List<UserHousehold> _households;
+
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    return List.of(_households);
+  }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    return const [];
+  }
+
+  @override
+  Future<void> updateMemberRole({
+    required String householdId,
+    required String userId,
+    required HouseholdRole newRole,
+  }) async {}
+
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {}
+}
+
+class FakeDashboardGateway implements DashboardGateway {
+  FakeDashboardGateway({
+    Map<String, DashboardSnapshot> snapshots = const {},
+  }) : _snapshots = Map.of(snapshots);
+
+  final Map<String, DashboardSnapshot> _snapshots;
+
+  @override
+  Future<DashboardSnapshot> fetchDashboard(String householdId) async {
+    return _snapshots[householdId] ?? const DashboardSnapshot();
+  }
+}
+
+class FakeConnectivityMonitor implements ConnectivityMonitor {
+  FakeConnectivityMonitor({this.online = true});
+
+  bool online;
+  final _controller = StreamController<bool>.broadcast();
+
+  @override
+  Future<bool> isOnline() async => online;
+
+  @override
+  Stream<bool> get onStatusChange => _controller.stream;
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+void main() {
+  testWidgets(
+    'loads online dashboard summary showing monthly metrics, pending tasks, and recent expenses and saves them to local cache',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final dashboardGateway = FakeDashboardGateway(
+        snapshots: const {
+          'hh-1': DashboardSnapshot(
+            tasks: [
+              DashboardTask(
+                id: 'task-1',
+                householdId: 'hh-1',
+                title: 'Lavar ropa',
+                priority: 'HIGH',
+                status: 'PENDING',
+              ),
+              DashboardTask(
+                id: 'task-2',
+                householdId: 'hh-1',
+                title: 'Pagar luz',
+                priority: 'URGENT',
+                status: 'PENDING',
+              ),
+              DashboardTask(
+                id: 'task-3',
+                householdId: 'hh-1',
+                title: 'Sacar basura',
+                priority: 'LOW',
+                status: 'COMPLETED',
+              ),
+            ],
+            expenses: [
+              DashboardExpense(
+                id: 'exp-1',
+                householdId: 'hh-1',
+                description: 'Supermercado',
+                amount: 120.5,
+                date: '2026-12-16',
+                categoryName: 'Comida',
+              ),
+              DashboardExpense(
+                id: 'exp-2',
+                householdId: 'hh-1',
+                description: 'Farmacia',
+                amount: 30.0,
+                date: '2026-12-10',
+                categoryName: 'Salud',
+              ),
+              DashboardExpense(
+                id: 'exp-3',
+                householdId: 'hh-1',
+                description: 'Gasto anterior',
+                amount: 999.0,
+                date: '2026-11-20',
+                categoryName: 'Varios',
+              ),
+            ],
+            budgets: [
+              DashboardBudget(
+                id: 'bud-1',
+                householdId: 'hh-1',
+                amount: 500.0,
+                period: 'MONTHLY',
+                startDate: '2026-12-01',
+              ),
+            ],
+          ),
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 16)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_expenses')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_budget')),
+          matching: find.text(r'$ 500'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_spent')),
+          matching: find.text(r'$ 150.50'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(find.text('Lavar ropa'), findsOneWidget);
+      expect(find.text('Pagar luz'), findsOneWidget);
+      expect(find.text('Sacar basura'), findsNothing);
+
+      expect(find.text('Supermercado'), findsOneWidget);
+      expect(find.text('Farmacia'), findsOneWidget);
+      expect(find.text('Gasto anterior'), findsNothing);
+
+      expect((await db.getTasksForHousehold('hh-1')).length, 3);
+      expect((await db.getExpensesForHousehold('hh-1')).length, 3);
+      expect((await db.getBudgetsForHousehold('hh-1')).length, 1);
+    },
+  );
+}
