@@ -244,4 +244,68 @@ void main() {
       expect(find.text('Casa Norte'), findsNothing);
     },
   );
+
+  testWidgets(
+    'switches active household from selector and persists new choice',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+          UserHousehold(
+            household: Household(
+              id: 'hh-2',
+              name: 'Depto Centro',
+              inviteCode: 'CENTRO99',
+              ownerId: 'user-2',
+            ),
+            role: HouseholdRole.admin,
+          ),
+        ],
+      );
+      final store = InMemoryActiveHouseholdStore('hh-1');
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(store),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Casa Norte'), findsOneWidget);
+      expect(find.text('Propietario'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('household_switcher_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('household_option_hh-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('active_household_name')), findsOneWidget);
+      expect(find.text('Depto Centro'), findsOneWidget);
+      expect(find.byKey(const Key('active_household_role')), findsOneWidget);
+      expect(find.text('Administrador'), findsOneWidget);
+      expect(await store.readActiveHouseholdId(), 'hh-2');
+    },
+  );
 }

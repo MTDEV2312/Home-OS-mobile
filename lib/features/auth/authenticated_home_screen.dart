@@ -68,6 +68,14 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        key: const Key('household_switcher_button'),
+                        onPressed: () =>
+                            _showHouseholdSwitcher(context, ref, householdState),
+                        icon: const Icon(Icons.swap_horiz),
+                        label: const Text('Cambiar hogar'),
+                      ),
                     ],
                   ),
                 ),
@@ -125,6 +133,56 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+
+  void _showHouseholdSwitcher(
+    BuildContext context,
+    WidgetRef ref,
+    HouseholdState householdState,
+  ) {
+    final activeId = householdState.activeHousehold?.household.id;
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    'Tus hogares',
+                    style: Theme.of(sheetContext).textTheme.titleMedium,
+                  ),
+                ),
+                for (final item in householdState.households)
+                  ListTile(
+                    key: Key('household_option_${item.household.id}'),
+                    title: Text(item.household.name),
+                    subtitle: Text(item.role.label),
+                    trailing: item.household.id == activeId
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      ref
+                          .read(householdControllerProvider.notifier)
+                          .switchHousehold(item.household.id);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -108,6 +108,23 @@ class HouseholdController extends Notifier<HouseholdState> {
       isLoading: false,
     );
   }
+
+  /// Switches the active household and persists the new choice.
+  Future<void> switchHousehold(String householdId) async {
+    if (!state.households.any((item) => item.household.id == householdId)) {
+      return;
+    }
+
+    await ref
+        .read(activeHouseholdStoreProvider)
+        .saveActiveHouseholdId(householdId);
+
+    state = HouseholdState(
+      households: state.households,
+      activeHouseholdId: householdId,
+      isLoading: false,
+    );
+  }
 }
 
 final householdControllerProvider =
