@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 class FakeAuthGateway implements AuthGateway {
   AuthUser? _currentUser;
+  int signInCalls = 0;
   final _controller = StreamController<AuthUser?>.broadcast();
 
   @override
@@ -21,6 +22,7 @@ class FakeAuthGateway implements AuthGateway {
     required String email,
     required String password,
   }) async {
+    signInCalls += 1;
     _currentUser = AuthUser(id: 'user-1', email: email);
     _controller.add(_currentUser);
   }
@@ -62,4 +64,37 @@ void main() {
     expect(app.theme?.colorScheme.primary, const Color(0xFF9D9652));
     expect(app.darkTheme?.colorScheme.primary, const Color(0xFFB1A75D));
   });
+
+  testWidgets(
+    'shows validation errors for invalid email or empty password without calling auth',
+    (tester) async {
+      final fakeGateway = FakeAuthGateway();
+      addTearDown(fakeGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authGatewayProvider.overrideWithValue(fakeGateway)],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('El correo es requerido'), findsOneWidget);
+      expect(find.text('La contraseña es requerida'), findsOneWidget);
+      expect(fakeGateway.signInCalls, 0);
+
+      await tester.enterText(
+        find.byKey(const Key('login_email_field')),
+        'correo-invalido',
+      );
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Correo electrónico inválido'), findsOneWidget);
+      expect(fakeGateway.signInCalls, 0);
+    },
+  );
 }
