@@ -85,9 +85,30 @@ class HouseholdTask {
   }
 }
 
+/// Input payload for creating a household task.
+class CreateTaskInput {
+  const CreateTaskInput({
+    required this.title,
+    this.description,
+    this.priority = 'MEDIUM',
+    this.dueDate,
+  });
+
+  final String title;
+  final String? description;
+  final String priority;
+  final String? dueDate;
+}
+
 /// Contract for household task queries and mutations.
 abstract class TaskGateway {
   Future<List<HouseholdTask>> getTasks(String householdId);
+
+  Future<HouseholdTask> createTask({
+    required String householdId,
+    required String creatorId,
+    required CreateTaskInput input,
+  });
 }
 
 /// Safe empty default for unrelated widget tests.
@@ -96,6 +117,15 @@ class EmptyTaskGateway implements TaskGateway {
 
   @override
   Future<List<HouseholdTask>> getTasks(String householdId) async => const [];
+
+  @override
+  Future<HouseholdTask> createTask({
+    required String householdId,
+    required String creatorId,
+    required CreateTaskInput input,
+  }) {
+    throw UnimplementedError('TaskGateway not configured');
+  }
 }
 
 /// Provides the active [TaskGateway] implementation.

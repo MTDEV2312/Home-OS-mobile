@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
@@ -90,7 +91,9 @@ class TasksController extends Notifier<TasksState> {
   TasksState build() {
     final now = ref.watch(clockProvider)();
     final householdId = ref.watch(
-      householdControllerProvider.select((s) => s.activeHousehold?.household.id),
+      householdControllerProvider.select(
+        (s) => s.activeHousehold?.household.id,
+      ),
     );
     _disposed = false;
     ref.onDispose(() => _disposed = true);
@@ -105,6 +108,35 @@ class TasksController extends Notifier<TasksState> {
 
   void setFilter(TaskFilter filter) {
     state = state.copyWith(filter: filter);
+  }
+
+  /// Creates a task online, caches it in SQLite, and refreshes dashboard metrics.
+  Future<void> createTask(CreateTaskInput input) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    final creatorId = ref.read(currentAuthUserProvider)?.id;
+    if (householdId == null || creatorId == null) {
+      throw const TaskFailure('No hay un hogar o usuario activo');
+    }
+
+    final created = await ref
+        .read(taskGatewayProvider)
+        .createTask(
+          householdId: householdId,
+          creatorId: creatorId,
+          input: input,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertTask(_toCompanion(householdId, created));
+    }
+    if (!_disposed) {
+      state = state.copyWith(tasks: [...state.tasks, created]);
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
   Future<void> _load(String householdId, DateTime now) async {
@@ -139,30 +171,30 @@ class TasksController extends Notifier<TasksState> {
     }
   }
 
+  CachedTasksCompanion _toCompanion(String householdId, HouseholdTask task) {
+    return CachedTasksCompanion.insert(
+      id: task.id,
+      householdId: householdId,
+      title: task.title,
+      description: Value(task.description),
+      priority: task.priority,
+      status: task.status,
+      dueDate: Value(task.dueDate),
+      assignedTo: Value(task.assignedTo),
+      isRecurring: Value(task.isRecurring),
+      recurrenceRule: Value(task.recurrenceRule),
+      updatedAt: Value(task.updatedAt),
+    );
+  }
+
   Future<void> _cacheTasks(
     AppDatabase db,
     String householdId,
     List<HouseholdTask> tasks,
   ) {
-    return db.replaceTasksForHousehold(
-      householdId,
-      [
-        for (final t in tasks)
-          CachedTasksCompanion.insert(
-            id: t.id,
-            householdId: householdId,
-            title: t.title,
-            description: Value(t.description),
-            priority: t.priority,
-            status: t.status,
-            dueDate: Value(t.dueDate),
-            assignedTo: Value(t.assignedTo),
-            isRecurring: Value(t.isRecurring),
-            recurrenceRule: Value(t.recurrenceRule),
-            updatedAt: Value(t.updatedAt),
-          ),
-      ],
-    );
+    return db.replaceTasksForHousehold(householdId, [
+      for (final t in tasks) _toCompanion(householdId, t),
+    ]);
   }
 
   Future<List<HouseholdTask>> _readCachedTasks(
@@ -189,5 +221,6 @@ class TasksController extends Notifier<TasksState> {
   }
 }
 
-final tasksControllerProvider =
-    NotifierProvider<TasksController, TasksState>(TasksController.new);
+final tasksControllerProvider = NotifierProvider<TasksController, TasksState>(
+  TasksController.new,
+);

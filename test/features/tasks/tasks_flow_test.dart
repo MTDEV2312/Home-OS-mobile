@@ -23,10 +23,7 @@ class FakeAuthGateway implements AuthGateway {
   Stream<AuthUser?> get onAuthStateChange => _controller.stream;
 
   @override
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
+  Future<void> signIn({required String email, required String password}) async {
     _currentUser = AuthUser(id: 'user-1', email: email);
     _controller.add(_currentUser);
   }
@@ -44,7 +41,7 @@ class FakeAuthGateway implements AuthGateway {
 
 class FakeHouseholdGateway implements HouseholdGateway {
   FakeHouseholdGateway({List<UserHousehold> households = const []})
-      : _households = List.of(households);
+    : _households = List.of(households);
 
   final List<UserHousehold> _households;
 
@@ -124,16 +121,38 @@ class FakeConnectivityMonitor implements ConnectivityMonitor {
 }
 
 class FakeTaskGateway implements TaskGateway {
-  FakeTaskGateway({Map<String, List<HouseholdTask>> tasksByHousehold = const {}})
-      : _tasksByHousehold = {
-          for (final e in tasksByHousehold.entries) e.key: List.of(e.value),
-        };
+  FakeTaskGateway({
+    Map<String, List<HouseholdTask>> tasksByHousehold = const {},
+  }) : _tasksByHousehold = {
+         for (final e in tasksByHousehold.entries) e.key: List.of(e.value),
+       };
 
   final Map<String, List<HouseholdTask>> _tasksByHousehold;
+  int createCalls = 0;
 
   @override
   Future<List<HouseholdTask>> getTasks(String householdId) async {
     return List.of(_tasksByHousehold[householdId] ?? const []);
+  }
+
+  @override
+  Future<HouseholdTask> createTask({
+    required String householdId,
+    required String creatorId,
+    required CreateTaskInput input,
+  }) async {
+    createCalls++;
+    final task = HouseholdTask(
+      id: 'srv-$createCalls',
+      householdId: householdId,
+      title: input.title,
+      description: input.description,
+      priority: input.priority,
+      status: 'PENDING',
+      dueDate: input.dueDate,
+    );
+    _tasksByHousehold.putIfAbsent(householdId, () => []).add(task);
+    return task;
   }
 }
 
@@ -249,6 +268,118 @@ void main() {
       expect(find.text('Lavar ropa'), findsOneWidget);
       expect(find.text('Pagar luz'), findsOneWidget);
       expect(find.text('Sacar basura'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'creates a new task online, validates required title, and updates tasks list and dashboard summary',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway();
+      final dashboardGateway = FakeDashboardGateway(taskGateway: taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('El título es requerido'), findsOneWidget);
+      expect(taskGateway.createCalls, 0);
+
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Comprar café',
+      );
+      await tester.enterText(
+        find.byKey(const Key('task_description_field')),
+        'Tostado en grano',
+      );
+      await tester.enterText(
+        find.byKey(const Key('task_due_date_field')),
+        '2026-12-17',
+      );
+      await tester.tap(find.byKey(const Key('task_priority_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alta').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 1);
+      expect(find.text('Comprar café'), findsOneWidget);
+      expect(find.text('Alta'), findsOneWidget);
+
+      final cachedTasks = await db.getTasksForHousehold('hh-1');
+      expect(cachedTasks.map((t) => t.title).toList(), ['Comprar café']);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Comprar café'), findsOneWidget);
     },
   );
 }
