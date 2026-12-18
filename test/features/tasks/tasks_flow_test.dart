@@ -116,6 +116,11 @@ class FakeConnectivityMonitor implements ConnectivityMonitor {
   @override
   Stream<bool> get onStatusChange => _controller.stream;
 
+  void setOnline(bool value) {
+    online = value;
+    _controller.add(value);
+  }
+
   void dispose() {
     _controller.close();
   }
@@ -686,6 +691,168 @@ void main() {
         find.descendant(
           of: find.byKey(const Key('metric_pending_tasks')),
           matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'syncs queued offline task creations and status changes automatically on reconnect without duplicating tasks',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.upsertTask(
+        CachedTasksCompanion.insert(
+          id: 'task-1',
+          householdId: 'hh-1',
+          title: 'Lavar ropa',
+          priority: 'HIGH',
+          status: 'PENDING',
+          dueDate: const Value('2026-12-17'),
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 'task-1',
+              householdId: 'hh-1',
+              title: 'Lavar ropa',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+            ),
+          ],
+        },
+      );
+      final dashboardGateway = FakeDashboardGateway(taskGateway: taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Comprar pan',
+      );
+      await tester.enterText(
+        find.byKey(const Key('task_due_date_field')),
+        '2026-12-17',
+      );
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      final localTaskId = (await db.getTasksForHousehold('hh-1'))
+          .firstWhere((t) => t.title == 'Comprar pan')
+          .id;
+
+      await tester.tap(find.byKey(Key('task_toggle_$localTaskId')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('task_toggle_task-1')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 0);
+      expect(taskGateway.updateStatusCalls, 0);
+      expect(find.text('3 cambios pendientes de sincronizar'), findsOneWidget);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 1);
+      expect(taskGateway.updateStatusCalls, 2);
+      expect(find.byKey(const Key('tasks_pending_sync_banner')), findsNothing);
+      expect(
+        await db.getPendingSyncOperations('hh-1', entityType: 'task'),
+        isEmpty,
+      );
+
+      final remoteTasks = await taskGateway.getTasks('hh-1');
+      expect(remoteTasks.length, 2);
+      expect(
+        remoteTasks.firstWhere((t) => t.id == 'task-1').status,
+        'COMPLETED',
+      );
+      final syncedCreated = remoteTasks.firstWhere(
+        (t) => t.title == 'Comprar pan',
+      );
+      expect(syncedCreated.id, 'srv-1');
+      expect(syncedCreated.status, 'COMPLETED');
+
+      final cachedTasks = await db.getTasksForHousehold('hh-1');
+      expect(cachedTasks.map((t) => t.id).toSet(), {'task-1', 'srv-1'});
+      expect(cachedTasks.every((t) => t.status == 'COMPLETED'), true);
+      expect(find.text('Lavar ropa'), findsOneWidget);
+      expect(find.text('Comprar pan'), findsOneWidget);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      expect(taskGateway.createCalls, 1);
+      expect(taskGateway.updateStatusCalls, 2);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('0'),
         ),
         findsOneWidget,
       );

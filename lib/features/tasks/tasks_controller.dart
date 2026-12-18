@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -88,6 +89,7 @@ class TasksState {
 /// Loads, caches, and filters tasks for the active household.
 class TasksController extends Notifier<TasksState> {
   bool _disposed = false;
+  bool _isSyncing = false;
   int _localIdSeq = 0;
 
   @override
@@ -99,7 +101,23 @@ class TasksController extends Notifier<TasksState> {
       ),
     );
     _disposed = false;
-    ref.onDispose(() => _disposed = true);
+
+    StreamSubscription<bool>? connectivitySub;
+    if (householdId != null) {
+      connectivitySub = ref
+          .read(connectivityMonitorProvider)
+          .onStatusChange
+          .listen((online) {
+            if (online && !_disposed) {
+              unawaited(syncPendingOperations(householdId));
+            }
+          });
+    }
+
+    ref.onDispose(() {
+      _disposed = true;
+      connectivitySub?.cancel();
+    });
 
     if (householdId == null) {
       return TasksState(referenceDate: now);
@@ -270,9 +288,135 @@ class TasksController extends Notifier<TasksState> {
     )).length;
   }
 
+  /// Flushes queued offline task mutations in FIFO order when back online.
+  Future<void> syncPendingOperations(String householdId) async {
+    if (_isSyncing || _disposed) return;
+    _isSyncing = true;
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final online = await ref.read(connectivityMonitorProvider).isOnline();
+      if (db == null || !online || _disposed) return;
+
+      while (!_disposed) {
+        final ops = await db.getPendingSyncOperations(
+          householdId,
+          entityType: 'task',
+        );
+        if (ops.isEmpty) break;
+        final op = ops.first;
+
+        try {
+          final payload = Map<String, dynamic>.from(
+            jsonDecode(op.payload) as Map,
+          );
+          if (op.operation == 'CREATE') {
+            final creatorId =
+                (payload['creator_id'] as String?) ??
+                ref.read(currentAuthUserProvider)?.id;
+            if (creatorId == null) break;
+            final created = await ref
+                .read(taskGatewayProvider)
+                .createTask(
+                  householdId: householdId,
+                  creatorId: creatorId,
+                  input: CreateTaskInput(
+                    title: (payload['title'] ?? '') as String,
+                    description: payload['description'] as String?,
+                    priority: (payload['priority'] ?? 'MEDIUM') as String,
+                    dueDate: payload['due_date'] as String?,
+                  ),
+                );
+            await db.replaceTaskId(
+              localId: op.entityId,
+              syncedTask: _toCompanion(householdId, created),
+            );
+            await db.remapPendingSyncEntityId(
+              householdId: householdId,
+              entityType: 'task',
+              fromEntityId: op.entityId,
+              toEntityId: created.id,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.operation == 'UPDATE_STATUS') {
+            final status = (payload['status'] ?? 'PENDING') as String;
+            final updated = await ref
+                .read(taskGatewayProvider)
+                .updateTaskStatus(
+                  householdId: householdId,
+                  taskId: op.entityId,
+                  status: status,
+                );
+            await db.upsertTask(_toCompanion(householdId, updated));
+            await db.deletePendingSyncOperation(op.id);
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+
+      final remaining = (await db.getPendingSyncOperations(
+        householdId,
+        entityType: 'task',
+      )).length;
+
+      if (remaining == 0) {
+        try {
+          final remoteTasks = await ref
+              .read(taskGatewayProvider)
+              .getTasks(householdId);
+          await _cacheTasks(db, householdId, remoteTasks);
+          if (!_disposed) {
+            state = state.copyWith(
+              tasks: remoteTasks,
+              isLoading: false,
+              isOffline: false,
+              pendingSyncCount: 0,
+            );
+          }
+          await ref.read(dashboardControllerProvider.notifier).refresh();
+        } catch (_) {
+          final cached = await _readCachedTasks(db, householdId);
+          if (!_disposed) {
+            state = state.copyWith(
+              tasks: cached,
+              isLoading: false,
+              isOffline: true,
+              pendingSyncCount: 0,
+            );
+          }
+        }
+      } else {
+        final cached = await _readCachedTasks(db, householdId);
+        if (!_disposed) {
+          state = state.copyWith(
+            tasks: cached,
+            isLoading: false,
+            isOffline: true,
+            pendingSyncCount: remaining,
+          );
+        }
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
   Future<void> _load(String householdId, DateTime now) async {
     final db = ref.read(appDatabaseProvider);
     final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+    if (online && db != null) {
+      final pending = await db.getPendingSyncOperations(
+        householdId,
+        entityType: 'task',
+      );
+      if (pending.isNotEmpty) {
+        await syncPendingOperations(householdId);
+        return;
+      }
+    }
 
     List<HouseholdTask> tasks;
     var isOffline = !online;

@@ -14,6 +14,8 @@ import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
 import 'package:home_os_mobile/features/households/supabase_household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/tasks/supabase_task_gateway.dart';
+import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,6 +46,9 @@ Future<void> main() async {
         appDatabaseProvider.overrideWithValue(database),
         dashboardGatewayProvider.overrideWithValue(
           SupabaseDashboardGateway(Supabase.instance.client),
+        ),
+        taskGatewayProvider.overrideWithValue(
+          SupabaseTaskGateway(Supabase.instance.client),
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
@@ -101,10 +106,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/household-setup',
         builder: (context, state) => HouseholdSetupScreen(
@@ -115,10 +117,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/members',
         builder: (context, state) => const MembersScreen(),
       ),
-      GoRoute(
-        path: '/tasks',
-        builder: (context, state) => const TasksScreen(),
-      ),
+      GoRoute(path: '/tasks', builder: (context, state) => const TasksScreen()),
       GoRoute(
         path: '/',
         builder: (context, state) => const AuthenticatedHomeScreen(),
@@ -136,11 +135,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
 /// Root widget for HomeOS Mobile.
 class HomeOsApp extends ConsumerWidget {
-  const HomeOsApp({
-    super.key,
-    this.lightTheme,
-    this.darkTheme,
-  });
+  const HomeOsApp({super.key, this.lightTheme, this.darkTheme});
 
   final ThemeData? lightTheme;
   final ThemeData? darkTheme;
