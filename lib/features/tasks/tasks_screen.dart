@@ -47,6 +47,39 @@ class TasksScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            if (state.pendingSyncCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                child: Container(
+                  key: const Key('tasks_pending_sync_banner'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.sync, size: 16, color: colors.onSurface),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          state.pendingSyncCount == 1
+                              ? '1 cambio pendiente de sincronizar'
+                              : '${state.pendingSyncCount} cambios pendientes de sincronizar',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             Expanded(
               child: state.isLoading
                   ? const Center(child: CircularProgressIndicator())

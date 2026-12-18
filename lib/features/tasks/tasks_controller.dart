@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -86,6 +88,7 @@ class TasksState {
 /// Loads, caches, and filters tasks for the active household.
 class TasksController extends Notifier<TasksState> {
   bool _disposed = false;
+  int _localIdSeq = 0;
 
   @override
   TasksState build() {
@@ -110,7 +113,7 @@ class TasksController extends Notifier<TasksState> {
     state = state.copyWith(filter: filter);
   }
 
-  /// Creates a task online, caches it in SQLite, and refreshes dashboard metrics.
+  /// Creates a task online, or saves locally and queues sync when offline.
   Future<void> createTask(CreateTaskInput input) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -122,6 +125,48 @@ class TasksController extends Notifier<TasksState> {
       throw const TaskFailure('No hay un hogar o usuario activo');
     }
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final now = ref.read(clockProvider)();
+      final localId =
+          'local-task-${now.microsecondsSinceEpoch}-${++_localIdSeq}';
+      final localTask = HouseholdTask(
+        id: localId,
+        householdId: householdId,
+        title: input.title,
+        description: input.description,
+        priority: input.priority,
+        status: 'PENDING',
+        dueDate: input.dueDate,
+        updatedAt: now,
+      );
+      final pendingCount = await _persistOfflineTaskMutation(
+        db: db,
+        householdId: householdId,
+        task: localTask,
+        entityId: localId,
+        operation: 'CREATE',
+        payload: {
+          'creator_id': creatorId,
+          'title': input.title,
+          'description': input.description,
+          'priority': input.priority,
+          'due_date': input.dueDate,
+          'status': 'PENDING',
+        },
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          tasks: [...state.tasks, localTask],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
     final created = await ref
         .read(taskGatewayProvider)
         .createTask(
@@ -129,7 +174,6 @@ class TasksController extends Notifier<TasksState> {
           creatorId: creatorId,
           input: input,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertTask(_toCompanion(householdId, created));
     }
@@ -139,7 +183,7 @@ class TasksController extends Notifier<TasksState> {
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
-  /// Toggles a task between COMPLETED and PENDING online, updates cache, and refreshes dashboard.
+  /// Toggles a task between COMPLETED and PENDING online or queues offline.
   Future<void> toggleTaskStatus(HouseholdTask task) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -149,6 +193,35 @@ class TasksController extends Notifier<TasksState> {
     if (householdId == null) return;
 
     final nextStatus = task.isCompleted ? 'PENDING' : 'COMPLETED';
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = task.copyWith(
+        status: nextStatus,
+        updatedAt: ref.read(clockProvider)(),
+      );
+      final pendingCount = await _persistOfflineTaskMutation(
+        db: db,
+        householdId: householdId,
+        task: updated,
+        entityId: task.id,
+        operation: 'UPDATE_STATUS',
+        payload: {'status': nextStatus},
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          tasks: [
+            for (final t in state.tasks)
+              if (t.id == updated.id) updated else t,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
     final updated = await ref
         .read(taskGatewayProvider)
         .updateTaskStatus(
@@ -156,7 +229,6 @@ class TasksController extends Notifier<TasksState> {
           taskId: task.id,
           status: nextStatus,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertTask(_toCompanion(householdId, updated));
     }
@@ -169,6 +241,33 @@ class TasksController extends Notifier<TasksState> {
       );
     }
     await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
+  Future<int> _persistOfflineTaskMutation({
+    required AppDatabase? db,
+    required String householdId,
+    required HouseholdTask task,
+    required String entityId,
+    required String operation,
+    required Map<String, Object?> payload,
+  }) async {
+    if (db == null) {
+      return state.pendingSyncCount + 1;
+    }
+    await db.upsertTask(_toCompanion(householdId, task));
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: householdId,
+        entityType: 'task',
+        entityId: entityId,
+        operation: operation,
+        payload: jsonEncode(payload),
+      ),
+    );
+    return (await db.getPendingSyncOperations(
+      householdId,
+      entityType: 'task',
+    )).length;
   }
 
   Future<void> _load(String householdId, DateTime now) async {
@@ -193,11 +292,19 @@ class TasksController extends Notifier<TasksState> {
       tasks = db != null ? await _readCachedTasks(db, householdId) : const [];
     }
 
+    final pendingSyncCount = db != null
+        ? (await db.getPendingSyncOperations(
+            householdId,
+            entityType: 'task',
+          )).length
+        : 0;
+
     if (!_disposed) {
       state = state.copyWith(
         tasks: tasks,
         isLoading: false,
         isOffline: isOffline,
+        pendingSyncCount: pendingSyncCount,
         referenceDate: now,
       );
     }
