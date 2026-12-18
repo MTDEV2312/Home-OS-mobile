@@ -14,6 +14,7 @@ import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
 import 'package:home_os_mobile/features/households/supabase_household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
@@ -113,6 +114,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/members',
         builder: (context, state) => const MembersScreen(),
+      ),
+      GoRoute(
+        path: '/tasks',
+        builder: (context, state) => const TasksScreen(),
       ),
       GoRoute(
         path: '/',

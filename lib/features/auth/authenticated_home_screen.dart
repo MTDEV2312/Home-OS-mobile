@@ -164,6 +164,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 icon: const Icon(Icons.group_outlined),
                                 label: const Text('Miembros'),
                               ),
+                              OutlinedButton.icon(
+                                key: const Key('open_tasks_button'),
+                                onPressed: () => context.go('/tasks'),
+                                icon: const Icon(Icons.task_alt),
+                                label: const Text('Tareas'),
+                              ),
                             ],
                           ),
                         ],

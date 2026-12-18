@@ -1,0 +1,193 @@
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/tasks/task_gateway.dart';
+
+/// View filters matching HomeOS web Tasks screen.
+enum TaskFilter {
+  todas('Todas'),
+  hoy('Hoy'),
+  proximas('Próximas'),
+  completadas('Completadas');
+
+  const TaskFilter(this.label);
+
+  final String label;
+}
+
+/// State of the household tasks list and offline sync status.
+class TasksState {
+  const TasksState({
+    this.tasks = const [],
+    this.filter = TaskFilter.todas,
+    this.isLoading = false,
+    this.isOffline = false,
+    this.pendingSyncCount = 0,
+    required this.referenceDate,
+  });
+
+  final List<HouseholdTask> tasks;
+  final TaskFilter filter;
+  final bool isLoading;
+  final bool isOffline;
+  final int pendingSyncCount;
+  final DateTime referenceDate;
+
+  String get _todayStr {
+    final y = referenceDate.year;
+    final m = referenceDate.month.toString().padLeft(2, '0');
+    final d = referenceDate.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  List<HouseholdTask> get filteredTasks {
+    switch (filter) {
+      case TaskFilter.todas:
+        return tasks;
+      case TaskFilter.hoy:
+        return tasks
+            .where((t) => !t.isCompleted && t.dateOnly == _todayStr)
+            .toList();
+      case TaskFilter.proximas:
+        return tasks
+            .where(
+              (t) =>
+                  !t.isCompleted &&
+                  (t.dateOnly == null || t.dateOnly != _todayStr),
+            )
+            .toList();
+      case TaskFilter.completadas:
+        return tasks.where((t) => t.isCompleted).toList();
+    }
+  }
+
+  TasksState copyWith({
+    List<HouseholdTask>? tasks,
+    TaskFilter? filter,
+    bool? isLoading,
+    bool? isOffline,
+    int? pendingSyncCount,
+    DateTime? referenceDate,
+  }) {
+    return TasksState(
+      tasks: tasks ?? this.tasks,
+      filter: filter ?? this.filter,
+      isLoading: isLoading ?? this.isLoading,
+      isOffline: isOffline ?? this.isOffline,
+      pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
+      referenceDate: referenceDate ?? this.referenceDate,
+    );
+  }
+}
+
+/// Loads, caches, and filters tasks for the active household.
+class TasksController extends Notifier<TasksState> {
+  bool _disposed = false;
+
+  @override
+  TasksState build() {
+    final now = ref.watch(clockProvider)();
+    final householdId = ref.watch(
+      householdControllerProvider.select((s) => s.activeHousehold?.household.id),
+    );
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+
+    if (householdId == null) {
+      return TasksState(referenceDate: now);
+    }
+
+    Future.microtask(() => _load(householdId, now));
+    return TasksState(isLoading: true, referenceDate: now);
+  }
+
+  void setFilter(TaskFilter filter) {
+    state = state.copyWith(filter: filter);
+  }
+
+  Future<void> _load(String householdId, DateTime now) async {
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+    List<HouseholdTask> tasks;
+    var isOffline = !online;
+
+    if (online) {
+      try {
+        tasks = await ref.read(taskGatewayProvider).getTasks(householdId);
+        if (db != null) {
+          await _cacheTasks(db, householdId, tasks);
+        }
+        isOffline = false;
+      } catch (_) {
+        tasks = db != null ? await _readCachedTasks(db, householdId) : const [];
+        isOffline = true;
+      }
+    } else {
+      tasks = db != null ? await _readCachedTasks(db, householdId) : const [];
+    }
+
+    if (!_disposed) {
+      state = state.copyWith(
+        tasks: tasks,
+        isLoading: false,
+        isOffline: isOffline,
+        referenceDate: now,
+      );
+    }
+  }
+
+  Future<void> _cacheTasks(
+    AppDatabase db,
+    String householdId,
+    List<HouseholdTask> tasks,
+  ) {
+    return db.replaceTasksForHousehold(
+      householdId,
+      [
+        for (final t in tasks)
+          CachedTasksCompanion.insert(
+            id: t.id,
+            householdId: householdId,
+            title: t.title,
+            description: Value(t.description),
+            priority: t.priority,
+            status: t.status,
+            dueDate: Value(t.dueDate),
+            assignedTo: Value(t.assignedTo),
+            isRecurring: Value(t.isRecurring),
+            recurrenceRule: Value(t.recurrenceRule),
+            updatedAt: Value(t.updatedAt),
+          ),
+      ],
+    );
+  }
+
+  Future<List<HouseholdTask>> _readCachedTasks(
+    AppDatabase db,
+    String householdId,
+  ) async {
+    final rows = await db.getTasksForHousehold(householdId);
+    return [
+      for (final r in rows)
+        HouseholdTask(
+          id: r.id,
+          householdId: r.householdId,
+          title: r.title,
+          description: r.description,
+          priority: r.priority,
+          status: r.status,
+          dueDate: r.dueDate,
+          assignedTo: r.assignedTo,
+          isRecurring: r.isRecurring,
+          recurrenceRule: r.recurrenceRule,
+          updatedAt: r.updatedAt,
+        ),
+    ];
+  }
+}
+
+final tasksControllerProvider =
+    NotifierProvider<TasksController, TasksState>(TasksController.new);
