@@ -23,10 +23,13 @@ class CachedTasks extends Table {
   TextColumn get id => text()();
   TextColumn get householdId => text()();
   TextColumn get title => text()();
+  TextColumn get description => text().nullable()();
   TextColumn get priority => text()();
   TextColumn get status => text()();
   TextColumn get dueDate => text().nullable()();
   TextColumn get assignedTo => text().nullable()();
+  BoolColumn get isRecurring => boolean().withDefault(const Constant(false))();
+  TextColumn get recurrenceRule => text().nullable()();
   DateTimeColumn get updatedAt => dateTime().nullable()();
 
   @override
@@ -59,19 +62,49 @@ class CachedBudgets extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Local SQLite database powering HomeOS offline cache and future sync queue.
+/// Generic FIFO offline mutation queue scoped by `household_id`.
+class PendingSyncOperations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get householdId => text()();
+  TextColumn get entityType => text()();
+  TextColumn get entityId => text()();
+  TextColumn get operation => text()();
+  TextColumn get payload => text()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Local SQLite database powering HomeOS offline cache and sync queue.
 @DriftDatabase(
-  tables: [CachedHouseholds, CachedTasks, CachedExpenses, CachedBudgets],
+  tables: [
+    CachedHouseholds,
+    CachedTasks,
+    CachedExpenses,
+    CachedBudgets,
+    PendingSyncOperations,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
-      : super(executor ?? driftDatabase(name: 'homeos_cache'));
+    : super(executor ?? driftDatabase(name: 'homeos_cache'));
 
   /// In-memory SQLite database for automated tests.
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(cachedTasks, cachedTasks.description);
+        await m.addColumn(cachedTasks, cachedTasks.isRecurring);
+        await m.addColumn(cachedTasks, cachedTasks.recurrenceRule);
+        await m.createTable(pendingSyncOperations);
+      }
+    },
+  );
 
   /// Replaces all cached household memberships for [userId].
   Future<void> replaceHouseholds(
@@ -79,8 +112,9 @@ class AppDatabase extends _$AppDatabase {
     List<CachedHouseholdsCompanion> rows,
   ) {
     return transaction(() async {
-      await (delete(cachedHouseholds)..where((t) => t.userId.equals(userId)))
-          .go();
+      await (delete(
+        cachedHouseholds,
+      )..where((t) => t.userId.equals(userId))).go();
       if (rows.isNotEmpty) {
         await batch((b) => b.insertAll(cachedHouseholds, rows));
       }
@@ -89,8 +123,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// Returns all cached household memberships for [userId].
   Future<List<CachedHousehold>> getHouseholdsForUser(String userId) {
-    return (select(cachedHouseholds)..where((t) => t.userId.equals(userId)))
-        .get();
+    return (select(
+      cachedHouseholds,
+    )..where((t) => t.userId.equals(userId))).get();
   }
 
   /// Replaces cached tasks, expenses, and budgets for [householdId] atomically.
@@ -101,15 +136,15 @@ class AppDatabase extends _$AppDatabase {
     required List<CachedBudgetsCompanion> budgets,
   }) {
     return transaction(() async {
-      await (delete(cachedTasks)
-            ..where((t) => t.householdId.equals(householdId)))
-          .go();
-      await (delete(cachedExpenses)
-            ..where((t) => t.householdId.equals(householdId)))
-          .go();
-      await (delete(cachedBudgets)
-            ..where((t) => t.householdId.equals(householdId)))
-          .go();
+      await (delete(
+        cachedTasks,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedExpenses,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedBudgets,
+      )..where((t) => t.householdId.equals(householdId))).go();
 
       await batch((b) {
         if (tasks.isNotEmpty) b.insertAll(cachedTasks, tasks);
@@ -119,24 +154,96 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  /// Inserts or updates a single task row in the local cache.
+  Future<void> upsertTask(CachedTasksCompanion task) {
+    return into(cachedTasks).insertOnConflictUpdate(task);
+  }
+
+  /// Replaces cached tasks for [householdId] atomically.
+  Future<void> replaceTasksForHousehold(
+    String householdId,
+    List<CachedTasksCompanion> rows,
+  ) {
+    return transaction(() async {
+      await (delete(
+        cachedTasks,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      if (rows.isNotEmpty) {
+        await batch((b) => b.insertAll(cachedTasks, rows));
+      }
+    });
+  }
+
+  /// Replaces a locally generated task ID with its synced server row.
+  Future<void> replaceTaskId({
+    required String localId,
+    required CachedTasksCompanion syncedTask,
+  }) {
+    return transaction(() async {
+      await (delete(cachedTasks)..where((t) => t.id.equals(localId))).go();
+      await into(cachedTasks).insertOnConflictUpdate(syncedTask);
+    });
+  }
+
+  /// Enqueues an offline mutation for later synchronization.
+  Future<int> enqueueSyncOperation(PendingSyncOperationsCompanion op) {
+    return into(pendingSyncOperations).insert(op);
+  }
+
+  /// Returns queued sync operations for [householdId] in FIFO order.
+  Future<List<PendingSyncOperation>> getPendingSyncOperations(
+    String householdId, {
+    String? entityType,
+  }) {
+    final query = select(pendingSyncOperations)
+      ..where((t) {
+        final matchHousehold = t.householdId.equals(householdId);
+        if (entityType == null) return matchHousehold;
+        return matchHousehold & t.entityType.equals(entityType);
+      })
+      ..orderBy([(t) => OrderingTerm.asc(t.id)]);
+    return query.get();
+  }
+
+  /// Removes a completed sync operation by [id].
+  Future<int> deletePendingSyncOperation(int id) {
+    return (delete(pendingSyncOperations)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// Reassigns queued operations from a temporary [fromEntityId] to [toEntityId].
+  Future<int> remapPendingSyncEntityId({
+    required String householdId,
+    required String entityType,
+    required String fromEntityId,
+    required String toEntityId,
+  }) {
+    return (update(pendingSyncOperations)..where(
+          (t) =>
+              t.householdId.equals(householdId) &
+              t.entityType.equals(entityType) &
+              t.entityId.equals(fromEntityId),
+        ))
+        .write(PendingSyncOperationsCompanion(entityId: Value(toEntityId)));
+  }
+
   /// Returns cached tasks belonging to [householdId].
   Future<List<CachedTask>> getTasksForHousehold(String householdId) {
-    return (select(cachedTasks)
-          ..where((t) => t.householdId.equals(householdId)))
-        .get();
+    return (select(
+      cachedTasks,
+    )..where((t) => t.householdId.equals(householdId))).get();
   }
 
   /// Returns cached expenses belonging to [householdId].
   Future<List<CachedExpense>> getExpensesForHousehold(String householdId) {
-    return (select(cachedExpenses)
-          ..where((t) => t.householdId.equals(householdId)))
-        .get();
+    return (select(
+      cachedExpenses,
+    )..where((t) => t.householdId.equals(householdId))).get();
   }
 
   /// Returns cached budgets belonging to [householdId].
   Future<List<CachedBudget>> getBudgetsForHousehold(String householdId) {
-    return (select(cachedBudgets)
-          ..where((t) => t.householdId.equals(householdId)))
-        .get();
+    return (select(
+      cachedBudgets,
+    )..where((t) => t.householdId.equals(householdId))).get();
   }
 }

@@ -509,6 +509,17 @@ class $CachedTasksTable extends CachedTasks
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _priorityMeta = const VerificationMeta(
     'priority',
   );
@@ -551,6 +562,32 @@ class $CachedTasksTable extends CachedTasks
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _isRecurringMeta = const VerificationMeta(
+    'isRecurring',
+  );
+  @override
+  late final GeneratedColumn<bool> isRecurring = GeneratedColumn<bool>(
+    'is_recurring',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_recurring" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _recurrenceRuleMeta = const VerificationMeta(
+    'recurrenceRule',
+  );
+  @override
+  late final GeneratedColumn<String> recurrenceRule = GeneratedColumn<String>(
+    'recurrence_rule',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -567,10 +604,13 @@ class $CachedTasksTable extends CachedTasks
     id,
     householdId,
     title,
+    description,
     priority,
     status,
     dueDate,
     assignedTo,
+    isRecurring,
+    recurrenceRule,
     updatedAt,
   ];
   @override
@@ -609,6 +649,15 @@ class $CachedTasksTable extends CachedTasks
     } else if (isInserting) {
       context.missing(_titleMeta);
     }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
     if (data.containsKey('priority')) {
       context.handle(
         _priorityMeta,
@@ -635,6 +684,24 @@ class $CachedTasksTable extends CachedTasks
       context.handle(
         _assignedToMeta,
         assignedTo.isAcceptableOrUnknown(data['assigned_to']!, _assignedToMeta),
+      );
+    }
+    if (data.containsKey('is_recurring')) {
+      context.handle(
+        _isRecurringMeta,
+        isRecurring.isAcceptableOrUnknown(
+          data['is_recurring']!,
+          _isRecurringMeta,
+        ),
+      );
+    }
+    if (data.containsKey('recurrence_rule')) {
+      context.handle(
+        _recurrenceRuleMeta,
+        recurrenceRule.isAcceptableOrUnknown(
+          data['recurrence_rule']!,
+          _recurrenceRuleMeta,
+        ),
       );
     }
     if (data.containsKey('updated_at')) {
@@ -664,6 +731,10 @@ class $CachedTasksTable extends CachedTasks
         DriftSqlType.string,
         data['${effectivePrefix}title'],
       )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      ),
       priority: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}priority'],
@@ -679,6 +750,14 @@ class $CachedTasksTable extends CachedTasks
       assignedTo: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}assigned_to'],
+      ),
+      isRecurring: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_recurring'],
+      )!,
+      recurrenceRule: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recurrence_rule'],
       ),
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
@@ -697,19 +776,25 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
   final String id;
   final String householdId;
   final String title;
+  final String? description;
   final String priority;
   final String status;
   final String? dueDate;
   final String? assignedTo;
+  final bool isRecurring;
+  final String? recurrenceRule;
   final DateTime? updatedAt;
   const CachedTask({
     required this.id,
     required this.householdId,
     required this.title,
+    this.description,
     required this.priority,
     required this.status,
     this.dueDate,
     this.assignedTo,
+    required this.isRecurring,
+    this.recurrenceRule,
     this.updatedAt,
   });
   @override
@@ -718,6 +803,9 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
     map['id'] = Variable<String>(id);
     map['household_id'] = Variable<String>(householdId);
     map['title'] = Variable<String>(title);
+    if (!nullToAbsent || description != null) {
+      map['description'] = Variable<String>(description);
+    }
     map['priority'] = Variable<String>(priority);
     map['status'] = Variable<String>(status);
     if (!nullToAbsent || dueDate != null) {
@@ -725,6 +813,10 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
     }
     if (!nullToAbsent || assignedTo != null) {
       map['assigned_to'] = Variable<String>(assignedTo);
+    }
+    map['is_recurring'] = Variable<bool>(isRecurring);
+    if (!nullToAbsent || recurrenceRule != null) {
+      map['recurrence_rule'] = Variable<String>(recurrenceRule);
     }
     if (!nullToAbsent || updatedAt != null) {
       map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -737,6 +829,9 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
       id: Value(id),
       householdId: Value(householdId),
       title: Value(title),
+      description: description == null && nullToAbsent
+          ? const Value.absent()
+          : Value(description),
       priority: Value(priority),
       status: Value(status),
       dueDate: dueDate == null && nullToAbsent
@@ -745,6 +840,10 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
       assignedTo: assignedTo == null && nullToAbsent
           ? const Value.absent()
           : Value(assignedTo),
+      isRecurring: Value(isRecurring),
+      recurrenceRule: recurrenceRule == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recurrenceRule),
       updatedAt: updatedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(updatedAt),
@@ -760,10 +859,13 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
       id: serializer.fromJson<String>(json['id']),
       householdId: serializer.fromJson<String>(json['householdId']),
       title: serializer.fromJson<String>(json['title']),
+      description: serializer.fromJson<String?>(json['description']),
       priority: serializer.fromJson<String>(json['priority']),
       status: serializer.fromJson<String>(json['status']),
       dueDate: serializer.fromJson<String?>(json['dueDate']),
       assignedTo: serializer.fromJson<String?>(json['assignedTo']),
+      isRecurring: serializer.fromJson<bool>(json['isRecurring']),
+      recurrenceRule: serializer.fromJson<String?>(json['recurrenceRule']),
       updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
     );
   }
@@ -774,10 +876,13 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
       'id': serializer.toJson<String>(id),
       'householdId': serializer.toJson<String>(householdId),
       'title': serializer.toJson<String>(title),
+      'description': serializer.toJson<String?>(description),
       'priority': serializer.toJson<String>(priority),
       'status': serializer.toJson<String>(status),
       'dueDate': serializer.toJson<String?>(dueDate),
       'assignedTo': serializer.toJson<String?>(assignedTo),
+      'isRecurring': serializer.toJson<bool>(isRecurring),
+      'recurrenceRule': serializer.toJson<String?>(recurrenceRule),
       'updatedAt': serializer.toJson<DateTime?>(updatedAt),
     };
   }
@@ -786,19 +891,27 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
     String? id,
     String? householdId,
     String? title,
+    Value<String?> description = const Value.absent(),
     String? priority,
     String? status,
     Value<String?> dueDate = const Value.absent(),
     Value<String?> assignedTo = const Value.absent(),
+    bool? isRecurring,
+    Value<String?> recurrenceRule = const Value.absent(),
     Value<DateTime?> updatedAt = const Value.absent(),
   }) => CachedTask(
     id: id ?? this.id,
     householdId: householdId ?? this.householdId,
     title: title ?? this.title,
+    description: description.present ? description.value : this.description,
     priority: priority ?? this.priority,
     status: status ?? this.status,
     dueDate: dueDate.present ? dueDate.value : this.dueDate,
     assignedTo: assignedTo.present ? assignedTo.value : this.assignedTo,
+    isRecurring: isRecurring ?? this.isRecurring,
+    recurrenceRule: recurrenceRule.present
+        ? recurrenceRule.value
+        : this.recurrenceRule,
     updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
   );
   CachedTask copyWithCompanion(CachedTasksCompanion data) {
@@ -808,12 +921,21 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
           ? data.householdId.value
           : this.householdId,
       title: data.title.present ? data.title.value : this.title,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
       priority: data.priority.present ? data.priority.value : this.priority,
       status: data.status.present ? data.status.value : this.status,
       dueDate: data.dueDate.present ? data.dueDate.value : this.dueDate,
       assignedTo: data.assignedTo.present
           ? data.assignedTo.value
           : this.assignedTo,
+      isRecurring: data.isRecurring.present
+          ? data.isRecurring.value
+          : this.isRecurring,
+      recurrenceRule: data.recurrenceRule.present
+          ? data.recurrenceRule.value
+          : this.recurrenceRule,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -824,10 +946,13 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
           ..write('id: $id, ')
           ..write('householdId: $householdId, ')
           ..write('title: $title, ')
+          ..write('description: $description, ')
           ..write('priority: $priority, ')
           ..write('status: $status, ')
           ..write('dueDate: $dueDate, ')
           ..write('assignedTo: $assignedTo, ')
+          ..write('isRecurring: $isRecurring, ')
+          ..write('recurrenceRule: $recurrenceRule, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -838,10 +963,13 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
     id,
     householdId,
     title,
+    description,
     priority,
     status,
     dueDate,
     assignedTo,
+    isRecurring,
+    recurrenceRule,
     updatedAt,
   );
   @override
@@ -851,10 +979,13 @@ class CachedTask extends DataClass implements Insertable<CachedTask> {
           other.id == this.id &&
           other.householdId == this.householdId &&
           other.title == this.title &&
+          other.description == this.description &&
           other.priority == this.priority &&
           other.status == this.status &&
           other.dueDate == this.dueDate &&
           other.assignedTo == this.assignedTo &&
+          other.isRecurring == this.isRecurring &&
+          other.recurrenceRule == this.recurrenceRule &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -862,20 +993,26 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
   final Value<String> id;
   final Value<String> householdId;
   final Value<String> title;
+  final Value<String?> description;
   final Value<String> priority;
   final Value<String> status;
   final Value<String?> dueDate;
   final Value<String?> assignedTo;
+  final Value<bool> isRecurring;
+  final Value<String?> recurrenceRule;
   final Value<DateTime?> updatedAt;
   final Value<int> rowid;
   const CachedTasksCompanion({
     this.id = const Value.absent(),
     this.householdId = const Value.absent(),
     this.title = const Value.absent(),
+    this.description = const Value.absent(),
     this.priority = const Value.absent(),
     this.status = const Value.absent(),
     this.dueDate = const Value.absent(),
     this.assignedTo = const Value.absent(),
+    this.isRecurring = const Value.absent(),
+    this.recurrenceRule = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -883,10 +1020,13 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
     required String id,
     required String householdId,
     required String title,
+    this.description = const Value.absent(),
     required String priority,
     required String status,
     this.dueDate = const Value.absent(),
     this.assignedTo = const Value.absent(),
+    this.isRecurring = const Value.absent(),
+    this.recurrenceRule = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -898,10 +1038,13 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
     Expression<String>? id,
     Expression<String>? householdId,
     Expression<String>? title,
+    Expression<String>? description,
     Expression<String>? priority,
     Expression<String>? status,
     Expression<String>? dueDate,
     Expression<String>? assignedTo,
+    Expression<bool>? isRecurring,
+    Expression<String>? recurrenceRule,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
@@ -909,10 +1052,13 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
       if (id != null) 'id': id,
       if (householdId != null) 'household_id': householdId,
       if (title != null) 'title': title,
+      if (description != null) 'description': description,
       if (priority != null) 'priority': priority,
       if (status != null) 'status': status,
       if (dueDate != null) 'due_date': dueDate,
       if (assignedTo != null) 'assigned_to': assignedTo,
+      if (isRecurring != null) 'is_recurring': isRecurring,
+      if (recurrenceRule != null) 'recurrence_rule': recurrenceRule,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -922,10 +1068,13 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
     Value<String>? id,
     Value<String>? householdId,
     Value<String>? title,
+    Value<String?>? description,
     Value<String>? priority,
     Value<String>? status,
     Value<String?>? dueDate,
     Value<String?>? assignedTo,
+    Value<bool>? isRecurring,
+    Value<String?>? recurrenceRule,
     Value<DateTime?>? updatedAt,
     Value<int>? rowid,
   }) {
@@ -933,10 +1082,13 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
       id: id ?? this.id,
       householdId: householdId ?? this.householdId,
       title: title ?? this.title,
+      description: description ?? this.description,
       priority: priority ?? this.priority,
       status: status ?? this.status,
       dueDate: dueDate ?? this.dueDate,
       assignedTo: assignedTo ?? this.assignedTo,
+      isRecurring: isRecurring ?? this.isRecurring,
+      recurrenceRule: recurrenceRule ?? this.recurrenceRule,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -954,6 +1106,9 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
     if (title.present) {
       map['title'] = Variable<String>(title.value);
     }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
     if (priority.present) {
       map['priority'] = Variable<String>(priority.value);
     }
@@ -965,6 +1120,12 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
     }
     if (assignedTo.present) {
       map['assigned_to'] = Variable<String>(assignedTo.value);
+    }
+    if (isRecurring.present) {
+      map['is_recurring'] = Variable<bool>(isRecurring.value);
+    }
+    if (recurrenceRule.present) {
+      map['recurrence_rule'] = Variable<String>(recurrenceRule.value);
     }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
@@ -981,10 +1142,13 @@ class CachedTasksCompanion extends UpdateCompanion<CachedTask> {
           ..write('id: $id, ')
           ..write('householdId: $householdId, ')
           ..write('title: $title, ')
+          ..write('description: $description, ')
           ..write('priority: $priority, ')
           ..write('status: $status, ')
           ..write('dueDate: $dueDate, ')
           ..write('assignedTo: $assignedTo, ')
+          ..write('isRecurring: $isRecurring, ')
+          ..write('recurrenceRule: $recurrenceRule, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -1832,6 +1996,467 @@ class CachedBudgetsCompanion extends UpdateCompanion<CachedBudget> {
   }
 }
 
+class $PendingSyncOperationsTable extends PendingSyncOperations
+    with TableInfo<$PendingSyncOperationsTable, PendingSyncOperation> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PendingSyncOperationsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _householdIdMeta = const VerificationMeta(
+    'householdId',
+  );
+  @override
+  late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
+    'household_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _operationMeta = const VerificationMeta(
+    'operation',
+  );
+  @override
+  late final GeneratedColumn<String> operation = GeneratedColumn<String>(
+    'operation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  @override
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    householdId,
+    entityType,
+    entityId,
+    operation,
+    payload,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pending_sync_operations';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PendingSyncOperation> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('household_id')) {
+      context.handle(
+        _householdIdMeta,
+        householdId.isAcceptableOrUnknown(
+          data['household_id']!,
+          _householdIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityIdMeta);
+    }
+    if (data.containsKey('operation')) {
+      context.handle(
+        _operationMeta,
+        operation.isAcceptableOrUnknown(data['operation']!, _operationMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_operationMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PendingSyncOperation map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PendingSyncOperation(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      householdId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}household_id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      )!,
+      operation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PendingSyncOperationsTable createAlias(String alias) {
+    return $PendingSyncOperationsTable(attachedDatabase, alias);
+  }
+}
+
+class PendingSyncOperation extends DataClass
+    implements Insertable<PendingSyncOperation> {
+  final int id;
+  final String householdId;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final String payload;
+  final DateTime createdAt;
+  const PendingSyncOperation({
+    required this.id,
+    required this.householdId,
+    required this.entityType,
+    required this.entityId,
+    required this.operation,
+    required this.payload,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['household_id'] = Variable<String>(householdId);
+    map['entity_type'] = Variable<String>(entityType);
+    map['entity_id'] = Variable<String>(entityId);
+    map['operation'] = Variable<String>(operation);
+    map['payload'] = Variable<String>(payload);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  PendingSyncOperationsCompanion toCompanion(bool nullToAbsent) {
+    return PendingSyncOperationsCompanion(
+      id: Value(id),
+      householdId: Value(householdId),
+      entityType: Value(entityType),
+      entityId: Value(entityId),
+      operation: Value(operation),
+      payload: Value(payload),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory PendingSyncOperation.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PendingSyncOperation(
+      id: serializer.fromJson<int>(json['id']),
+      householdId: serializer.fromJson<String>(json['householdId']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      entityId: serializer.fromJson<String>(json['entityId']),
+      operation: serializer.fromJson<String>(json['operation']),
+      payload: serializer.fromJson<String>(json['payload']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'householdId': serializer.toJson<String>(householdId),
+      'entityType': serializer.toJson<String>(entityType),
+      'entityId': serializer.toJson<String>(entityId),
+      'operation': serializer.toJson<String>(operation),
+      'payload': serializer.toJson<String>(payload),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  PendingSyncOperation copyWith({
+    int? id,
+    String? householdId,
+    String? entityType,
+    String? entityId,
+    String? operation,
+    String? payload,
+    DateTime? createdAt,
+  }) => PendingSyncOperation(
+    id: id ?? this.id,
+    householdId: householdId ?? this.householdId,
+    entityType: entityType ?? this.entityType,
+    entityId: entityId ?? this.entityId,
+    operation: operation ?? this.operation,
+    payload: payload ?? this.payload,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  PendingSyncOperation copyWithCompanion(PendingSyncOperationsCompanion data) {
+    return PendingSyncOperation(
+      id: data.id.present ? data.id.value : this.id,
+      householdId: data.householdId.present
+          ? data.householdId.value
+          : this.householdId,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      operation: data.operation.present ? data.operation.value : this.operation,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingSyncOperation(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('operation: $operation, ')
+          ..write('payload: $payload, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    householdId,
+    entityType,
+    entityId,
+    operation,
+    payload,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PendingSyncOperation &&
+          other.id == this.id &&
+          other.householdId == this.householdId &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.operation == this.operation &&
+          other.payload == this.payload &&
+          other.createdAt == this.createdAt);
+}
+
+class PendingSyncOperationsCompanion
+    extends UpdateCompanion<PendingSyncOperation> {
+  final Value<int> id;
+  final Value<String> householdId;
+  final Value<String> entityType;
+  final Value<String> entityId;
+  final Value<String> operation;
+  final Value<String> payload;
+  final Value<DateTime> createdAt;
+  const PendingSyncOperationsCompanion({
+    this.id = const Value.absent(),
+    this.householdId = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.operation = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  PendingSyncOperationsCompanion.insert({
+    this.id = const Value.absent(),
+    required String householdId,
+    required String entityType,
+    required String entityId,
+    required String operation,
+    required String payload,
+    this.createdAt = const Value.absent(),
+  }) : householdId = Value(householdId),
+       entityType = Value(entityType),
+       entityId = Value(entityId),
+       operation = Value(operation),
+       payload = Value(payload);
+  static Insertable<PendingSyncOperation> custom({
+    Expression<int>? id,
+    Expression<String>? householdId,
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<String>? operation,
+    Expression<String>? payload,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (householdId != null) 'household_id': householdId,
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (operation != null) 'operation': operation,
+      if (payload != null) 'payload': payload,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  PendingSyncOperationsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? householdId,
+    Value<String>? entityType,
+    Value<String>? entityId,
+    Value<String>? operation,
+    Value<String>? payload,
+    Value<DateTime>? createdAt,
+  }) {
+    return PendingSyncOperationsCompanion(
+      id: id ?? this.id,
+      householdId: householdId ?? this.householdId,
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      operation: operation ?? this.operation,
+      payload: payload ?? this.payload,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (householdId.present) {
+      map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (operation.present) {
+      map['operation'] = Variable<String>(operation.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingSyncOperationsCompanion(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('operation: $operation, ')
+          ..write('payload: $payload, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1841,6 +2466,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $CachedTasksTable cachedTasks = $CachedTasksTable(this);
   late final $CachedExpensesTable cachedExpenses = $CachedExpensesTable(this);
   late final $CachedBudgetsTable cachedBudgets = $CachedBudgetsTable(this);
+  late final $PendingSyncOperationsTable pendingSyncOperations =
+      $PendingSyncOperationsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1850,6 +2477,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedTasks,
     cachedExpenses,
     cachedBudgets,
+    pendingSyncOperations,
   ];
 }
 
@@ -2115,10 +2743,13 @@ typedef $$CachedTasksTableCreateCompanionBuilder =
       required String id,
       required String householdId,
       required String title,
+      Value<String?> description,
       required String priority,
       required String status,
       Value<String?> dueDate,
       Value<String?> assignedTo,
+      Value<bool> isRecurring,
+      Value<String?> recurrenceRule,
       Value<DateTime?> updatedAt,
       Value<int> rowid,
     });
@@ -2127,10 +2758,13 @@ typedef $$CachedTasksTableUpdateCompanionBuilder =
       Value<String> id,
       Value<String> householdId,
       Value<String> title,
+      Value<String?> description,
       Value<String> priority,
       Value<String> status,
       Value<String?> dueDate,
       Value<String?> assignedTo,
+      Value<bool> isRecurring,
+      Value<String?> recurrenceRule,
       Value<DateTime?> updatedAt,
       Value<int> rowid,
     });
@@ -2159,6 +2793,11 @@ class $$CachedTasksTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get priority => $composableBuilder(
     column: $table.priority,
     builder: (column) => ColumnFilters(column),
@@ -2176,6 +2815,16 @@ class $$CachedTasksTableFilterComposer
 
   ColumnFilters<String> get assignedTo => $composableBuilder(
     column: $table.assignedTo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isRecurring => $composableBuilder(
+    column: $table.isRecurring,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recurrenceRule => $composableBuilder(
+    column: $table.recurrenceRule,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2209,6 +2858,11 @@ class $$CachedTasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get priority => $composableBuilder(
     column: $table.priority,
     builder: (column) => ColumnOrderings(column),
@@ -2226,6 +2880,16 @@ class $$CachedTasksTableOrderingComposer
 
   ColumnOrderings<String> get assignedTo => $composableBuilder(
     column: $table.assignedTo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isRecurring => $composableBuilder(
+    column: $table.isRecurring,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recurrenceRule => $composableBuilder(
+    column: $table.recurrenceRule,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -2255,6 +2919,11 @@ class $$CachedTasksTableAnnotationComposer
   GeneratedColumn<String> get title =>
       $composableBuilder(column: $table.title, builder: (column) => column);
 
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get priority =>
       $composableBuilder(column: $table.priority, builder: (column) => column);
 
@@ -2266,6 +2935,16 @@ class $$CachedTasksTableAnnotationComposer
 
   GeneratedColumn<String> get assignedTo => $composableBuilder(
     column: $table.assignedTo,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isRecurring => $composableBuilder(
+    column: $table.isRecurring,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get recurrenceRule => $composableBuilder(
+    column: $table.recurrenceRule,
     builder: (column) => column,
   );
 
@@ -2307,20 +2986,26 @@ class $$CachedTasksTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> householdId = const Value.absent(),
                 Value<String> title = const Value.absent(),
+                Value<String?> description = const Value.absent(),
                 Value<String> priority = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String?> dueDate = const Value.absent(),
                 Value<String?> assignedTo = const Value.absent(),
+                Value<bool> isRecurring = const Value.absent(),
+                Value<String?> recurrenceRule = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedTasksCompanion(
                 id: id,
                 householdId: householdId,
                 title: title,
+                description: description,
                 priority: priority,
                 status: status,
                 dueDate: dueDate,
                 assignedTo: assignedTo,
+                isRecurring: isRecurring,
+                recurrenceRule: recurrenceRule,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -2329,20 +3014,26 @@ class $$CachedTasksTableTableManager
                 required String id,
                 required String householdId,
                 required String title,
+                Value<String?> description = const Value.absent(),
                 required String priority,
                 required String status,
                 Value<String?> dueDate = const Value.absent(),
                 Value<String?> assignedTo = const Value.absent(),
+                Value<bool> isRecurring = const Value.absent(),
+                Value<String?> recurrenceRule = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedTasksCompanion.insert(
                 id: id,
                 householdId: householdId,
                 title: title,
+                description: description,
                 priority: priority,
                 status: status,
                 dueDate: dueDate,
                 assignedTo: assignedTo,
+                isRecurring: isRecurring,
+                recurrenceRule: recurrenceRule,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -2846,6 +3537,273 @@ typedef $$CachedBudgetsTableProcessedTableManager =
       CachedBudget,
       PrefetchHooks Function()
     >;
+typedef $$PendingSyncOperationsTableCreateCompanionBuilder =
+    PendingSyncOperationsCompanion Function({
+      Value<int> id,
+      required String householdId,
+      required String entityType,
+      required String entityId,
+      required String operation,
+      required String payload,
+      Value<DateTime> createdAt,
+    });
+typedef $$PendingSyncOperationsTableUpdateCompanionBuilder =
+    PendingSyncOperationsCompanion Function({
+      Value<int> id,
+      Value<String> householdId,
+      Value<String> entityType,
+      Value<String> entityId,
+      Value<String> operation,
+      Value<String> payload,
+      Value<DateTime> createdAt,
+    });
+
+class $$PendingSyncOperationsTableFilterComposer
+    extends Composer<_$AppDatabase, $PendingSyncOperationsTable> {
+  $$PendingSyncOperationsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PendingSyncOperationsTableOrderingComposer
+    extends Composer<_$AppDatabase, $PendingSyncOperationsTable> {
+  $$PendingSyncOperationsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PendingSyncOperationsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PendingSyncOperationsTable> {
+  $$PendingSyncOperationsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<String> get operation =>
+      $composableBuilder(column: $table.operation, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$PendingSyncOperationsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PendingSyncOperationsTable,
+          PendingSyncOperation,
+          $$PendingSyncOperationsTableFilterComposer,
+          $$PendingSyncOperationsTableOrderingComposer,
+          $$PendingSyncOperationsTableAnnotationComposer,
+          $$PendingSyncOperationsTableCreateCompanionBuilder,
+          $$PendingSyncOperationsTableUpdateCompanionBuilder,
+          (
+            PendingSyncOperation,
+            BaseReferences<
+              _$AppDatabase,
+              $PendingSyncOperationsTable,
+              PendingSyncOperation
+            >,
+          ),
+          PendingSyncOperation,
+          PrefetchHooks Function()
+        > {
+  $$PendingSyncOperationsTableTableManager(
+    _$AppDatabase db,
+    $PendingSyncOperationsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PendingSyncOperationsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$PendingSyncOperationsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$PendingSyncOperationsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> householdId = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> entityId = const Value.absent(),
+                Value<String> operation = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => PendingSyncOperationsCompanion(
+                id: id,
+                householdId: householdId,
+                entityType: entityType,
+                entityId: entityId,
+                operation: operation,
+                payload: payload,
+                createdAt: createdAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String householdId,
+                required String entityType,
+                required String entityId,
+                required String operation,
+                required String payload,
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => PendingSyncOperationsCompanion.insert(
+                id: id,
+                householdId: householdId,
+                entityType: entityType,
+                entityId: entityId,
+                operation: operation,
+                payload: payload,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $PendingSyncOperationsTable,
+                    PendingSyncOperation
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PendingSyncOperationsTable,
+                    PendingSyncOperation
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PendingSyncOperationsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PendingSyncOperationsTable,
+      PendingSyncOperation,
+      $$PendingSyncOperationsTableFilterComposer,
+      $$PendingSyncOperationsTableOrderingComposer,
+      $$PendingSyncOperationsTableAnnotationComposer,
+      $$PendingSyncOperationsTableCreateCompanionBuilder,
+      $$PendingSyncOperationsTableUpdateCompanionBuilder,
+      (
+        PendingSyncOperation,
+        BaseReferences<
+          _$AppDatabase,
+          $PendingSyncOperationsTable,
+          PendingSyncOperation
+        >,
+      ),
+      PendingSyncOperation,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2858,4 +3816,6 @@ class $AppDatabaseManager {
       $$CachedExpensesTableTableManager(_db, _db.cachedExpenses);
   $$CachedBudgetsTableTableManager get cachedBudgets =>
       $$CachedBudgetsTableTableManager(_db, _db.cachedBudgets);
+  $$PendingSyncOperationsTableTableManager get pendingSyncOperations =>
+      $$PendingSyncOperationsTableTableManager(_db, _db.pendingSyncOperations);
 }
