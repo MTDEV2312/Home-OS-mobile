@@ -41,10 +41,16 @@ class FakeAuthGateway implements AuthGateway {
 }
 
 class FakeHouseholdGateway implements HouseholdGateway {
-  FakeHouseholdGateway({List<UserHousehold> households = const []})
-    : _households = List.of(households);
+  FakeHouseholdGateway({
+    List<UserHousehold> households = const [],
+    Map<String, List<HouseholdMemberDetails>> membersByHousehold = const {},
+  }) : _households = List.of(households),
+       _membersByHousehold = {
+         for (final e in membersByHousehold.entries) e.key: List.of(e.value),
+       };
 
   final List<UserHousehold> _households;
+  final Map<String, List<HouseholdMemberDetails>> _membersByHousehold;
 
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
@@ -63,7 +69,7 @@ class FakeHouseholdGateway implements HouseholdGateway {
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(
     String householdId,
   ) async {
-    return const [];
+    return List.of(_membersByHousehold[householdId] ?? const []);
   }
 
   @override
@@ -95,9 +101,13 @@ class FakeDashboardGateway implements DashboardGateway {
                 id: t.id,
                 householdId: t.householdId,
                 title: t.title,
+                description: t.description,
                 priority: t.priority,
                 status: t.status,
                 dueDate: t.dueDate,
+                assignedTo: t.assignedTo,
+                isRecurring: t.isRecurring,
+                recurrenceRule: t.recurrenceRule,
               ),
           ];
     return DashboardSnapshot(tasks: tasks);
@@ -136,6 +146,7 @@ class FakeTaskGateway implements TaskGateway {
   final Map<String, List<HouseholdTask>> _tasksByHousehold;
   int createCalls = 0;
   int updateStatusCalls = 0;
+  int updateCalls = 0;
 
   @override
   Future<List<HouseholdTask>> getTasks(String householdId) async {
@@ -157,9 +168,37 @@ class FakeTaskGateway implements TaskGateway {
       priority: input.priority,
       status: 'PENDING',
       dueDate: input.dueDate,
+      assignedTo: input.assignedTo,
+      isRecurring: input.isRecurring,
+      recurrenceRule: input.isRecurring ? input.recurrenceRule : null,
     );
     _tasksByHousehold.putIfAbsent(householdId, () => []).add(task);
     return task;
+  }
+
+  @override
+  Future<HouseholdTask> updateTask({
+    required String householdId,
+    required String taskId,
+    required CreateTaskInput input,
+  }) async {
+    updateCalls++;
+    final list = _tasksByHousehold[householdId] ?? [];
+    final index = list.indexWhere((t) => t.id == taskId);
+    if (index == -1) {
+      throw const TaskFailure('Tarea no encontrada');
+    }
+    final updated = list[index].copyWith(
+      title: input.title,
+      description: input.description,
+      priority: input.priority,
+      dueDate: input.dueDate,
+      assignedTo: input.assignedTo,
+      isRecurring: input.isRecurring,
+      recurrenceRule: input.isRecurring ? input.recurrenceRule : null,
+    );
+    list[index] = updated;
+    return updated;
   }
 
   @override
@@ -856,6 +895,178 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'creates and edits a task online with assignee and recurrence, updating list and dashboard',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'm-1',
+              userId: 'user-1',
+              role: HouseholdRole.owner,
+              name: 'Ana Terán',
+              email: 'ana@test.invalid',
+            ),
+            HouseholdMemberDetails(
+              memberId: 'm-2',
+              userId: 'user-2',
+              role: HouseholdRole.member,
+              name: 'Luis Pérez',
+              email: 'luis@test.invalid',
+            ),
+          ],
+        },
+      );
+      final taskGateway = FakeTaskGateway();
+      final dashboardGateway = FakeDashboardGateway(taskGateway: taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Limpiar filtro',
+      );
+      await tester.enterText(
+        find.byKey(const Key('task_due_date_field')),
+        '2026-12-17',
+      );
+
+      final assigneeField = find.byKey(const Key('task_assignee_field'));
+      await tester.ensureVisible(assigneeField);
+      await tester.pumpAndSettle();
+      await tester.tap(assigneeField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Luis Pérez').last);
+      await tester.pumpAndSettle();
+
+      final recurringSwitch = find.byKey(const Key('task_recurring_switch'));
+      await tester.ensureVisible(recurringSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(recurringSwitch);
+      await tester.pumpAndSettle();
+
+      final ruleField = find.byKey(const Key('task_recurrence_rule_field'));
+      await tester.ensureVisible(ruleField);
+      await tester.pumpAndSettle();
+      await tester.tap(ruleField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mensual').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 1);
+      expect(find.text('Limpiar filtro'), findsOneWidget);
+      expect(find.text('Luis Pérez'), findsOneWidget);
+      expect(find.text('Mensual'), findsOneWidget);
+
+      final createdRow = (await db.getTasksForHousehold('hh-1')).single;
+      expect(createdRow.assignedTo, 'user-2');
+      expect(createdRow.isRecurring, true);
+      expect(createdRow.recurrenceRule, 'Mensual');
+
+      await tester.tap(find.byKey(const Key('task_edit_srv-1')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Limpiar filtro cocina',
+      );
+      await tester.tap(find.byKey(const Key('task_priority_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Urgente').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(assigneeField);
+      await tester.pumpAndSettle();
+      await tester.tap(assigneeField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sin asignar').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(recurringSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(recurringSwitch);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.updateCalls, 1);
+      expect(find.text('Limpiar filtro cocina'), findsOneWidget);
+      expect(find.text('Urgente'), findsOneWidget);
+      expect(find.text('Luis Pérez'), findsNothing);
+      expect(find.text('Mensual'), findsNothing);
+
+      final updatedRow = (await db.getTasksForHousehold('hh-1')).single;
+      expect(updatedRow.title, 'Limpiar filtro cocina');
+      expect(updatedRow.priority, 'URGENT');
+      expect(updatedRow.assignedTo, isNull);
+      expect(updatedRow.isRecurring, false);
+      expect(updatedRow.recurrenceRule, isNull);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Limpiar filtro cocina'), findsOneWidget);
     },
   );
 }

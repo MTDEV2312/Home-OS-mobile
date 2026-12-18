@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/features/members/members_controller.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,11 @@ class TasksScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(tasksControllerProvider);
+    final membersState = ref.watch(membersControllerProvider);
+    final memberNamesById = <String, String>{
+      for (final m in membersState.members)
+        m.userId: m.name.trim().isNotEmpty ? m.name.trim() : m.email,
+    };
     final tasks = state.filteredTasks;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -97,6 +103,17 @@ class TasksScreen extends ConsumerWidget {
                       itemBuilder: (context, index) {
                         final task = tasks[index];
                         final dateText = task.dateOnly;
+                        final assigneeName = task.assignedTo != null
+                            ? memberNamesById[task.assignedTo!]
+                            : null;
+                        final recurrenceText = task.isRecurring
+                            ? (task.recurrenceRule ?? 'Recurrente')
+                            : null;
+                        final metaParts = [
+                          ?dateText,
+                          ?assigneeName,
+                          ?recurrenceText,
+                        ];
 
                         return Container(
                           padding: const EdgeInsets.all(14),
@@ -129,14 +146,22 @@ class TasksScreen extends ConsumerWidget {
                                                 : null,
                                           ),
                                     ),
-                                    if (dateText != null) ...[
+                                    if (metaParts.isNotEmpty) ...[
                                       const SizedBox(height: 4),
-                                      Text(
-                                        dateText,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 2,
+                                        children: [
+                                          for (final part in metaParts)
+                                            Text(
+                                              part,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color:
+                                                        colors.onSurfaceVariant,
+                                                  ),
                                             ),
+                                        ],
                                       ),
                                     ],
                                   ],
@@ -160,6 +185,16 @@ class TasksScreen extends ConsumerWidget {
                                   ),
                                 ),
                               ),
+                              IconButton(
+                                key: Key('task_edit_${task.id}'),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                tooltip: 'Editar tarea',
+                                onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) =>
+                                      _TaskFormDialog(initialTask: task),
+                                ),
+                              ),
                             ],
                           ),
                         );
@@ -173,7 +208,7 @@ class TasksScreen extends ConsumerWidget {
         key: const Key('add_task_button'),
         onPressed: () => showDialog<void>(
           context: context,
-          builder: (_) => const _CreateTaskDialog(),
+          builder: (_) => const _TaskFormDialog(),
         ),
         child: const Icon(Icons.add),
       ),
@@ -181,19 +216,24 @@ class TasksScreen extends ConsumerWidget {
   }
 }
 
-class _CreateTaskDialog extends ConsumerStatefulWidget {
-  const _CreateTaskDialog();
+class _TaskFormDialog extends ConsumerStatefulWidget {
+  const _TaskFormDialog({this.initialTask});
+
+  final HouseholdTask? initialTask;
 
   @override
-  ConsumerState<_CreateTaskDialog> createState() => _CreateTaskDialogState();
+  ConsumerState<_TaskFormDialog> createState() => _TaskFormDialogState();
 }
 
-class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
+class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
-  final _descriptionController = TextEditingController();
-  final _dueDateController = TextEditingController();
-  String _priority = 'MEDIUM';
+  late final TextEditingController _titleController;
+  late final TextEditingController _descriptionController;
+  late final TextEditingController _dueDateController;
+  late String _priority;
+  String? _assignedTo;
+  late bool _isRecurring;
+  late String _recurrenceRule;
   bool _submitting = false;
   String? _error;
 
@@ -203,6 +243,31 @@ class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
     ('HIGH', 'Alta'),
     ('URGENT', 'Urgente'),
   ];
+
+  static const _recurrenceOptions = <String>[
+    'Diaria',
+    'Semanal',
+    'Mensual',
+    'Trimestral',
+    'Personalizada',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final task = widget.initialTask;
+    _titleController = TextEditingController(text: task?.title ?? '');
+    _descriptionController = TextEditingController(
+      text: task?.description ?? '',
+    );
+    _dueDateController = TextEditingController(text: task?.dateOnly ?? '');
+    _priority = task?.priority ?? 'MEDIUM';
+    _assignedTo = task?.assignedTo;
+    _isRecurring = task?.isRecurring ?? false;
+    _recurrenceRule = _recurrenceOptions.contains(task?.recurrenceRule)
+        ? task!.recurrenceRule!
+        : 'Semanal';
+  }
 
   @override
   void dispose() {
@@ -222,18 +287,23 @@ class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
 
     final desc = _descriptionController.text.trim();
     final dueDate = _dueDateController.text.trim();
+    final input = CreateTaskInput(
+      title: _titleController.text.trim(),
+      description: desc.isEmpty ? null : desc,
+      priority: _priority,
+      dueDate: dueDate.isEmpty ? null : dueDate,
+      assignedTo: _assignedTo,
+      isRecurring: _isRecurring,
+      recurrenceRule: _isRecurring ? _recurrenceRule : null,
+    );
 
     try {
-      await ref
-          .read(tasksControllerProvider.notifier)
-          .createTask(
-            CreateTaskInput(
-              title: _titleController.text.trim(),
-              description: desc.isEmpty ? null : desc,
-              priority: _priority,
-              dueDate: dueDate.isEmpty ? null : dueDate,
-            ),
-          );
+      final controller = ref.read(tasksControllerProvider.notifier);
+      if (widget.initialTask == null) {
+        await controller.createTask(input);
+      } else {
+        await controller.updateTask(widget.initialTask!, input);
+      }
       if (mounted) {
         Navigator.of(context).pop();
       }
@@ -247,7 +317,9 @@ class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'No se pudo crear la tarea';
+          _error = widget.initialTask == null
+              ? 'No se pudo crear la tarea'
+              : 'No se pudo actualizar la tarea';
           _submitting = false;
         });
       }
@@ -256,8 +328,11 @@ class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isEditing = widget.initialTask != null;
+    final members = ref.watch(membersControllerProvider).members;
+
     return AlertDialog(
-      title: const Text('Nueva tarea'),
+      title: Text(isEditing ? 'Editar tarea' : 'Nueva tarea'),
       content: SizedBox(
         width: 320,
         child: SingleChildScrollView(
@@ -307,6 +382,65 @@ class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
                     labelText: 'Fecha límite (AAAA-MM-DD)',
                   ),
                 ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  key: const Key('task_assignee_field'),
+                  initialValue: _assignedTo,
+                  decoration: const InputDecoration(labelText: 'Asignar a'),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Sin asignar'),
+                    ),
+                    for (final member in members)
+                      DropdownMenuItem<String?>(
+                        value: member.userId,
+                        child: Text(
+                          member.name.trim().isNotEmpty
+                              ? member.name.trim()
+                              : member.email,
+                        ),
+                      ),
+                    if (_assignedTo != null &&
+                        !members.any((m) => m.userId == _assignedTo))
+                      DropdownMenuItem<String?>(
+                        value: _assignedTo,
+                        child: const Text('Miembro asignado'),
+                      ),
+                  ],
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() => _assignedTo = value),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  key: const Key('task_recurring_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Tarea recurrente'),
+                  value: _isRecurring,
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() => _isRecurring = value),
+                ),
+                if (_isRecurring) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    key: const Key('task_recurrence_rule_field'),
+                    initialValue: _recurrenceRule,
+                    decoration: const InputDecoration(labelText: 'Frecuencia'),
+                    items: [
+                      for (final option in _recurrenceOptions)
+                        DropdownMenuItem(value: option, child: Text(option)),
+                    ],
+                    onChanged: _submitting
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _recurrenceRule = value);
+                            }
+                          },
+                  ),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(
@@ -329,7 +463,7 @@ class _CreateTaskDialogState extends ConsumerState<_CreateTaskDialog> {
         FilledButton(
           key: const Key('save_task_button'),
           onPressed: _submitting ? null : _submit,
-          child: const Text('Guardar'),
+          child: Text(isEditing ? 'Guardar cambios' : 'Guardar'),
         ),
       ],
     );

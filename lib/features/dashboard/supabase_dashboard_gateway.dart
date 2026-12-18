@@ -50,10 +50,13 @@ class SupabaseDashboardGateway implements DashboardGateway {
       id: map['id'] as String,
       householdId: (map['household_id'] ?? '') as String,
       title: (map['title'] ?? '') as String,
+      description: map['description'] as String?,
       priority: (map['priority'] ?? 'MEDIUM') as String,
       status: (map['status'] ?? 'PENDING') as String,
       dueDate: map['due_date'] as String?,
       assignedTo: map['assigned_to'] as String?,
+      isRecurring: (map['is_recurring'] as bool?) ?? false,
+      recurrenceRule: map['recurrence_rule'] as String?,
       updatedAt: updatedAtRaw != null ? DateTime.tryParse(updatedAtRaw) : null,
     );
   }

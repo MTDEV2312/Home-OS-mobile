@@ -36,15 +36,44 @@ class SupabaseTaskGateway implements TaskGateway {
           .insert({
             'household_id': householdId,
             'creator_id': creatorId,
-            'assigned_to': null,
+            'assigned_to': input.assignedTo,
             'title': input.title,
             'description': input.description,
             'due_date': input.dueDate,
             'priority': input.priority,
             'status': 'PENDING',
-            'is_recurring': false,
-            'recurrence_rule': null,
+            'is_recurring': input.isRecurring,
+            'recurrence_rule': input.isRecurring ? input.recurrenceRule : null,
           })
+          .select()
+          .single();
+      return _parseTask(Map<String, dynamic>.from(row));
+    } on sb.PostgrestException catch (e) {
+      throw TaskFailure(e.message);
+    }
+  }
+
+  @override
+  Future<HouseholdTask> updateTask({
+    required String householdId,
+    required String taskId,
+    required CreateTaskInput input,
+  }) async {
+    try {
+      final row = await _client
+          .from('tasks')
+          .update({
+            'title': input.title,
+            'description': input.description,
+            'priority': input.priority,
+            'due_date': input.dueDate,
+            'assigned_to': input.assignedTo,
+            'is_recurring': input.isRecurring,
+            'recurrence_rule': input.isRecurring ? input.recurrenceRule : null,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', taskId)
+          .eq('household_id', householdId)
           .select()
           .single();
       return _parseTask(Map<String, dynamic>.from(row));

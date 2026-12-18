@@ -7,6 +7,8 @@ class TaskFailure implements Exception {
   final String message;
 }
 
+const Object _unset = Object();
+
 /// Task entity mirrored from Supabase `tasks` table and Drift cache.
 class HouseholdTask {
   const HouseholdTask({
@@ -60,44 +62,58 @@ class HouseholdTask {
   HouseholdTask copyWith({
     String? id,
     String? title,
-    String? description,
+    Object? description = _unset,
     String? priority,
     String? status,
-    String? dueDate,
-    String? assignedTo,
+    Object? dueDate = _unset,
+    Object? assignedTo = _unset,
     bool? isRecurring,
-    String? recurrenceRule,
-    DateTime? updatedAt,
+    Object? recurrenceRule = _unset,
+    Object? updatedAt = _unset,
   }) {
     return HouseholdTask(
       id: id ?? this.id,
       householdId: householdId,
       title: title ?? this.title,
-      description: description ?? this.description,
+      description: identical(description, _unset)
+          ? this.description
+          : description as String?,
       priority: priority ?? this.priority,
       status: status ?? this.status,
-      dueDate: dueDate ?? this.dueDate,
-      assignedTo: assignedTo ?? this.assignedTo,
+      dueDate: identical(dueDate, _unset) ? this.dueDate : dueDate as String?,
+      assignedTo: identical(assignedTo, _unset)
+          ? this.assignedTo
+          : assignedTo as String?,
       isRecurring: isRecurring ?? this.isRecurring,
-      recurrenceRule: recurrenceRule ?? this.recurrenceRule,
-      updatedAt: updatedAt ?? this.updatedAt,
+      recurrenceRule: identical(recurrenceRule, _unset)
+          ? this.recurrenceRule
+          : recurrenceRule as String?,
+      updatedAt: identical(updatedAt, _unset)
+          ? this.updatedAt
+          : updatedAt as DateTime?,
     );
   }
 }
 
-/// Input payload for creating a household task.
+/// Input payload for creating or updating a household task.
 class CreateTaskInput {
   const CreateTaskInput({
     required this.title,
     this.description,
     this.priority = 'MEDIUM',
     this.dueDate,
+    this.assignedTo,
+    this.isRecurring = false,
+    this.recurrenceRule,
   });
 
   final String title;
   final String? description;
   final String priority;
   final String? dueDate;
+  final String? assignedTo;
+  final bool isRecurring;
+  final String? recurrenceRule;
 }
 
 /// Contract for household task queries and mutations.
@@ -107,6 +123,12 @@ abstract class TaskGateway {
   Future<HouseholdTask> createTask({
     required String householdId,
     required String creatorId,
+    required CreateTaskInput input,
+  });
+
+  Future<HouseholdTask> updateTask({
+    required String householdId,
+    required String taskId,
     required CreateTaskInput input,
   });
 
@@ -128,6 +150,15 @@ class EmptyTaskGateway implements TaskGateway {
   Future<HouseholdTask> createTask({
     required String householdId,
     required String creatorId,
+    required CreateTaskInput input,
+  }) {
+    throw UnimplementedError('TaskGateway not configured');
+  }
+
+  @override
+  Future<HouseholdTask> updateTask({
+    required String householdId,
+    required String taskId,
     required CreateTaskInput input,
   }) {
     throw UnimplementedError('TaskGateway not configured');

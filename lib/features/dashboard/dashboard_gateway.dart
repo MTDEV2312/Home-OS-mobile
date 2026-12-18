@@ -7,20 +7,26 @@ class DashboardTask {
     required this.id,
     required this.householdId,
     required this.title,
+    this.description,
     required this.priority,
     required this.status,
     this.dueDate,
     this.assignedTo,
+    this.isRecurring = false,
+    this.recurrenceRule,
     this.updatedAt,
   });
 
   final String id;
   final String householdId;
   final String title;
+  final String? description;
   final String priority;
   final String status;
   final String? dueDate;
   final String? assignedTo;
+  final bool isRecurring;
+  final String? recurrenceRule;
   final DateTime? updatedAt;
 
   bool get isCompleted => status.toUpperCase() == 'COMPLETED';

@@ -157,6 +157,9 @@ class TasksController extends Notifier<TasksState> {
         priority: input.priority,
         status: 'PENDING',
         dueDate: input.dueDate,
+        assignedTo: input.assignedTo,
+        isRecurring: input.isRecurring,
+        recurrenceRule: input.isRecurring ? input.recurrenceRule : null,
         updatedAt: now,
       );
       final pendingCount = await _persistOfflineTaskMutation(
@@ -171,6 +174,9 @@ class TasksController extends Notifier<TasksState> {
           'description': input.description,
           'priority': input.priority,
           'due_date': input.dueDate,
+          'assigned_to': input.assignedTo,
+          'is_recurring': input.isRecurring,
+          'recurrence_rule': input.isRecurring ? input.recurrenceRule : null,
           'status': 'PENDING',
         },
       );
@@ -197,6 +203,35 @@ class TasksController extends Notifier<TasksState> {
     }
     if (!_disposed) {
       state = state.copyWith(tasks: [...state.tasks, created]);
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
+  /// Updates editable fields of a task online, caches it, and refreshes dashboard.
+  Future<void> updateTask(HouseholdTask task, CreateTaskInput input) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const TaskFailure('No hay un hogar activo');
+    }
+
+    final updated = await ref
+        .read(taskGatewayProvider)
+        .updateTask(householdId: householdId, taskId: task.id, input: input);
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertTask(_toCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        tasks: [
+          for (final t in state.tasks)
+            if (t.id == updated.id) updated else t,
+        ],
+      );
     }
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
@@ -324,6 +359,9 @@ class TasksController extends Notifier<TasksState> {
                     description: payload['description'] as String?,
                     priority: (payload['priority'] ?? 'MEDIUM') as String,
                     dueDate: payload['due_date'] as String?,
+                    assignedTo: payload['assigned_to'] as String?,
+                    isRecurring: (payload['is_recurring'] as bool?) ?? false,
+                    recurrenceRule: payload['recurrence_rule'] as String?,
                   ),
                 );
             await db.replaceTaskId(

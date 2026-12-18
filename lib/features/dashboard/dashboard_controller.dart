@@ -32,9 +32,8 @@ class DashboardState {
   String get _currentPeriodPrefix =>
       '${referenceDate.year}-${referenceDate.month.toString().padLeft(2, '0')}';
 
-  List<DashboardExpense> get currentMonthExpenses => expenses
-      .where((e) => e.date.startsWith(_currentPeriodPrefix))
-      .toList();
+  List<DashboardExpense> get currentMonthExpenses =>
+      expenses.where((e) => e.date.startsWith(_currentPeriodPrefix)).toList();
 
   double get monthlySpent =>
       currentMonthExpenses.fold<double>(0, (sum, e) => sum + e.amount);
@@ -42,7 +41,8 @@ class DashboardState {
   double get monthlyBudget {
     if (budgets.isEmpty) return 0;
     for (final b in budgets) {
-      if (b.period == 'MONTHLY' && b.startDate.startsWith(_currentPeriodPrefix)) {
+      if (b.period == 'MONTHLY' &&
+          b.startDate.startsWith(_currentPeriodPrefix)) {
         return b.amount;
       }
     }
@@ -69,7 +69,9 @@ class DashboardController extends Notifier<DashboardState> {
   DashboardState build() {
     final now = ref.watch(clockProvider)();
     final householdId = ref.watch(
-      householdControllerProvider.select((s) => s.activeHousehold?.household.id),
+      householdControllerProvider.select(
+        (s) => s.activeHousehold?.household.id,
+      ),
     );
     _disposed = false;
 
@@ -163,10 +165,13 @@ class DashboardController extends Notifier<DashboardState> {
             id: t.id,
             householdId: t.householdId,
             title: t.title,
+            description: t.description,
             priority: t.priority,
             status: t.status,
             dueDate: t.dueDate,
             assignedTo: t.assignedTo,
+            isRecurring: t.isRecurring,
+            recurrenceRule: t.recurrenceRule,
             updatedAt: t.updatedAt,
           ),
       ],
@@ -208,10 +213,13 @@ class DashboardController extends Notifier<DashboardState> {
             id: t.id,
             householdId: householdId,
             title: t.title,
+            description: Value(t.description),
             priority: t.priority,
             status: t.status,
             dueDate: Value(t.dueDate),
             assignedTo: Value(t.assignedTo),
+            isRecurring: Value(t.isRecurring),
+            recurrenceRule: Value(t.recurrenceRule),
             updatedAt: Value(t.updatedAt),
           ),
       ],
