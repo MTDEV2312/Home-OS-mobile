@@ -207,7 +207,7 @@ class TasksController extends Notifier<TasksState> {
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
-  /// Updates editable fields of a task online, caches it, and refreshes dashboard.
+  /// Updates editable fields of a task online or queues offline.
   Future<void> updateTask(HouseholdTask task, CreateTaskInput input) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -218,10 +218,52 @@ class TasksController extends Notifier<TasksState> {
       throw const TaskFailure('No hay un hogar activo');
     }
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = task.copyWith(
+        title: input.title,
+        description: input.description,
+        priority: input.priority,
+        dueDate: input.dueDate,
+        assignedTo: input.assignedTo,
+        isRecurring: input.isRecurring,
+        recurrenceRule: input.isRecurring ? input.recurrenceRule : null,
+        updatedAt: ref.read(clockProvider)(),
+      );
+      final pendingCount = await _persistOfflineTaskMutation(
+        db: db,
+        householdId: householdId,
+        task: updated,
+        entityId: task.id,
+        operation: 'UPDATE',
+        payload: {
+          'title': input.title,
+          'description': input.description,
+          'priority': input.priority,
+          'due_date': input.dueDate,
+          'assigned_to': input.assignedTo,
+          'is_recurring': input.isRecurring,
+          'recurrence_rule': input.isRecurring ? input.recurrenceRule : null,
+        },
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          tasks: [
+            for (final t in state.tasks)
+              if (t.id == updated.id) updated else t,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
     final updated = await ref
         .read(taskGatewayProvider)
         .updateTask(householdId: householdId, taskId: task.id, input: input);
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertTask(_toCompanion(householdId, updated));
     }
@@ -236,7 +278,7 @@ class TasksController extends Notifier<TasksState> {
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
-  /// Deletes a task online, removes it from local SQLite, and refreshes dashboard.
+  /// Deletes a task online, or removes locally and queues/cancels sync offline.
   Future<void> deleteTask(HouseholdTask task) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -245,10 +287,55 @@ class TasksController extends Notifier<TasksState> {
         .id;
     if (householdId == null) return;
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final isLocalOnly = task.id.startsWith('local-task-');
+      int pendingCount;
+      if (db != null) {
+        await db.deleteTask(householdId: householdId, taskId: task.id);
+        await db.deletePendingSyncOperationsForEntity(
+          householdId: householdId,
+          entityType: 'task',
+          entityId: task.id,
+        );
+        if (!isLocalOnly) {
+          await db.enqueueSyncOperation(
+            PendingSyncOperationsCompanion.insert(
+              householdId: householdId,
+              entityType: 'task',
+              entityId: task.id,
+              operation: 'DELETE',
+              payload: '{}',
+            ),
+          );
+        }
+        pendingCount = (await db.getPendingSyncOperations(
+          householdId,
+          entityType: 'task',
+        )).length;
+      } else {
+        pendingCount = isLocalOnly
+            ? (state.pendingSyncCount > 0 ? state.pendingSyncCount - 1 : 0)
+            : state.pendingSyncCount + 1;
+      }
+      if (!_disposed) {
+        state = state.copyWith(
+          tasks: [
+            for (final t in state.tasks)
+              if (t.id != task.id) t,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
     await ref
         .read(taskGatewayProvider)
         .deleteTask(householdId: householdId, taskId: task.id);
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.deleteTask(householdId: householdId, taskId: task.id);
     }
