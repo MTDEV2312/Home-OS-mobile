@@ -131,6 +131,19 @@ class TasksController extends Notifier<TasksState> {
     state = state.copyWith(filter: filter);
   }
 
+  /// Reloads tasks for the active household (flushing pending ops first if online).
+  Future<void> refresh() async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null || _disposed) return;
+
+    final now = ref.read(clockProvider)();
+    await _load(householdId, now);
+  }
+
   /// Creates a task online, or saves locally and queues sync when offline.
   Future<void> createTask(CreateTaskInput input) async {
     final householdId = ref

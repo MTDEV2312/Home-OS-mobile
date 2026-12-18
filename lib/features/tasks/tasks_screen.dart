@@ -6,11 +6,28 @@ import 'package:home_os_mobile/features/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Screen displaying tasks for the active household with view filters.
-class TasksScreen extends ConsumerWidget {
+class TasksScreen extends ConsumerStatefulWidget {
   const TasksScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TasksScreen> createState() => _TasksScreenState();
+}
+
+class _TasksScreenState extends ConsumerState<TasksScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = ref.read(tasksControllerProvider);
+      if (!state.isLoading) {
+        ref.read(tasksControllerProvider.notifier).refresh();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(tasksControllerProvider);
     final membersState = ref.watch(membersControllerProvider);
     final memberNamesById = <String, String>{
@@ -29,6 +46,15 @@ class TasksScreen extends ConsumerWidget {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go('/'),
         ),
+        actions: [
+          IconButton(
+            key: const Key('tasks_refresh_button'),
+            tooltip: 'Actualizar',
+            onPressed: () =>
+                ref.read(tasksControllerProvider.notifier).refresh(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -89,17 +115,27 @@ class TasksScreen extends ConsumerWidget {
             Expanded(
               child: state.isLoading
                   ? const Center(child: CircularProgressIndicator())
-                  : tasks.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text('No hay tareas en esta vista.'),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(20),
-                      itemCount: tasks.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  : RefreshIndicator(
+                      onRefresh: () =>
+                          ref.read(tasksControllerProvider.notifier).refresh(),
+                      child: tasks.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: const [
+                                Padding(
+                                  padding: EdgeInsets.all(48),
+                                  child: Center(
+                                    child: Text('No hay tareas en esta vista.'),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.all(20),
+                              itemCount: tasks.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final task = tasks[index];
                         final dateText = task.dateOnly;
@@ -206,13 +242,14 @@ class TasksScreen extends ConsumerWidget {
                                 ),
                                 tooltip: 'Eliminar tarea',
                                 onPressed: () =>
-                                    _confirmDeleteTask(context, ref, task),
+                                    _confirmDeleteTask(context, task),
                               ),
                             ],
                           ),
                         );
                       },
                     ),
+                  ),
             ),
           ],
         ),
@@ -230,7 +267,6 @@ class TasksScreen extends ConsumerWidget {
 
   Future<void> _confirmDeleteTask(
     BuildContext context,
-    WidgetRef ref,
     HouseholdTask task,
   ) {
     final notifier = ref.read(tasksControllerProvider.notifier);
