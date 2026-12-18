@@ -74,6 +74,14 @@ class TasksScreen extends ConsumerWidget {
                           ),
                           child: Row(
                             children: [
+                              Checkbox(
+                                key: Key('task_toggle_${task.id}'),
+                                value: task.isCompleted,
+                                onChanged: (_) => ref
+                                    .read(tasksControllerProvider.notifier)
+                                    .toggleTaskStatus(task),
+                              ),
+                              const SizedBox(width: 4),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -139,6 +139,38 @@ class TasksController extends Notifier<TasksState> {
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
+  /// Toggles a task between COMPLETED and PENDING online, updates cache, and refreshes dashboard.
+  Future<void> toggleTaskStatus(HouseholdTask task) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    final nextStatus = task.isCompleted ? 'PENDING' : 'COMPLETED';
+    final updated = await ref
+        .read(taskGatewayProvider)
+        .updateTaskStatus(
+          householdId: householdId,
+          taskId: task.id,
+          status: nextStatus,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertTask(_toCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        tasks: [
+          for (final t in state.tasks)
+            if (t.id == updated.id) updated else t,
+        ],
+      );
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
   Future<void> _load(String householdId, DateTime now) async {
     final db = ref.read(appDatabaseProvider);
     final online = await ref.read(connectivityMonitorProvider).isOnline();

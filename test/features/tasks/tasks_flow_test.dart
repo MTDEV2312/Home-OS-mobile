@@ -129,6 +129,7 @@ class FakeTaskGateway implements TaskGateway {
 
   final Map<String, List<HouseholdTask>> _tasksByHousehold;
   int createCalls = 0;
+  int updateStatusCalls = 0;
 
   @override
   Future<List<HouseholdTask>> getTasks(String householdId) async {
@@ -153,6 +154,23 @@ class FakeTaskGateway implements TaskGateway {
     );
     _tasksByHousehold.putIfAbsent(householdId, () => []).add(task);
     return task;
+  }
+
+  @override
+  Future<HouseholdTask> updateTaskStatus({
+    required String householdId,
+    required String taskId,
+    required String status,
+  }) async {
+    updateStatusCalls++;
+    final list = _tasksByHousehold[householdId] ?? [];
+    final index = list.indexWhere((t) => t.id == taskId);
+    if (index == -1) {
+      throw const TaskFailure('Tarea no encontrada');
+    }
+    final updated = list[index].copyWith(status: status);
+    list[index] = updated;
+    return updated;
   }
 }
 
@@ -380,6 +398,150 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Comprar café'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'toggles task between completed and pending online and reflects change on dashboard',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 'task-1',
+              householdId: 'hh-1',
+              title: 'Lavar ropa',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+            ),
+          ],
+        },
+      );
+      final dashboardGateway = FakeDashboardGateway(taskGateway: taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Checkbox>(find.byKey(const Key('task_toggle_task-1')))
+            .value,
+        false,
+      );
+
+      await tester.tap(find.byKey(const Key('task_toggle_task-1')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.updateStatusCalls, 1);
+      expect(
+        tester
+            .widget<Checkbox>(find.byKey(const Key('task_toggle_task-1')))
+            .value,
+        true,
+      );
+      expect(
+        (await db.getTasksForHousehold('hh-1')).single.status,
+        'COMPLETED',
+      );
+
+      await tester.tap(find.byKey(const Key('task_filter_completadas')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lavar ropa'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('task_toggle_task-1')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.updateStatusCalls, 2);
+      expect(find.text('Lavar ropa'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('task_filter_todas')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Checkbox>(find.byKey(const Key('task_toggle_task-1')))
+            .value,
+        false,
+      );
+      expect((await db.getTasksForHousehold('hh-1')).single.status, 'PENDING');
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }
