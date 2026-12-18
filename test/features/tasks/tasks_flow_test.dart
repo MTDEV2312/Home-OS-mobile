@@ -147,6 +147,7 @@ class FakeTaskGateway implements TaskGateway {
   int createCalls = 0;
   int updateStatusCalls = 0;
   int updateCalls = 0;
+  int deleteCalls = 0;
 
   @override
   Future<List<HouseholdTask>> getTasks(String householdId) async {
@@ -199,6 +200,15 @@ class FakeTaskGateway implements TaskGateway {
     );
     list[index] = updated;
     return updated;
+  }
+
+  @override
+  Future<void> deleteTask({
+    required String householdId,
+    required String taskId,
+  }) async {
+    deleteCalls++;
+    _tasksByHousehold[householdId]?.removeWhere((t) => t.id == taskId);
   }
 
   @override
@@ -1067,6 +1077,113 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Limpiar filtro cocina'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'deletes a task online after confirmation and removes it from list, cache, and dashboard',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 'task-1',
+              householdId: 'hh-1',
+              title: 'Lavar ropa',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+            ),
+          ],
+        },
+      );
+      final dashboardGateway = FakeDashboardGateway(taskGateway: taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lavar ropa'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('task_delete_task-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cancel_delete_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.deleteCalls, 0);
+      expect(find.text('Lavar ropa'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('task_delete_task-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.deleteCalls, 1);
+      expect(find.text('Lavar ropa'), findsNothing);
+      expect(await db.getTasksForHousehold('hh-1'), isEmpty);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Lavar ropa'), findsNothing);
     },
   );
 }
