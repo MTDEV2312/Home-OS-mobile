@@ -500,6 +500,30 @@ class TasksController extends Notifier<TasksState> {
                 );
             await db.upsertTask(_toCompanion(householdId, updated));
             await db.deletePendingSyncOperation(op.id);
+          } else if (op.operation == 'UPDATE') {
+            final updated = await ref
+                .read(taskGatewayProvider)
+                .updateTask(
+                  householdId: householdId,
+                  taskId: op.entityId,
+                  input: CreateTaskInput(
+                    title: (payload['title'] ?? '') as String,
+                    description: payload['description'] as String?,
+                    priority: (payload['priority'] ?? 'MEDIUM') as String,
+                    dueDate: payload['due_date'] as String?,
+                    assignedTo: payload['assigned_to'] as String?,
+                    isRecurring: (payload['is_recurring'] as bool?) ?? false,
+                    recurrenceRule: payload['recurrence_rule'] as String?,
+                  ),
+                );
+            await db.upsertTask(_toCompanion(householdId, updated));
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.operation == 'DELETE') {
+            await ref
+                .read(taskGatewayProvider)
+                .deleteTask(householdId: householdId, taskId: op.entityId);
+            await db.deleteTask(householdId: householdId, taskId: op.entityId);
+            await db.deletePendingSyncOperation(op.id);
           } else {
             break;
           }
