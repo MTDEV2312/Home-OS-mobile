@@ -231,4 +231,103 @@ void main() {
     expect(remainingHh1.first.entityId, 'srv-1');
     expect((await db.getPendingSyncOperations('hh-2')).length, 1);
   });
+
+  test('deletes cached task and removes pending sync operations for a local entity in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertTask(
+      CachedTasksCompanion.insert(
+        id: 'local-1',
+        householdId: 'hh-1',
+        title: 'Local borrada',
+        priority: 'MEDIUM',
+        status: 'PENDING',
+      ),
+    );
+    await db.upsertTask(
+      CachedTasksCompanion.insert(
+        id: 'task-2',
+        householdId: 'hh-1',
+        title: 'Mantener',
+        priority: 'HIGH',
+        status: 'PENDING',
+      ),
+    );
+    await db.upsertTask(
+      CachedTasksCompanion.insert(
+        id: 'task-hh2',
+        householdId: 'hh-2',
+        title: 'Otro hogar',
+        priority: 'LOW',
+        status: 'PENDING',
+      ),
+    );
+
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'task',
+        entityId: 'local-1',
+        operation: 'CREATE',
+        payload: '{"title":"Local borrada"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'task',
+        entityId: 'local-1',
+        operation: 'UPDATE',
+        payload: '{"title":"Editada"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'task',
+        entityId: 'task-2',
+        operation: 'UPDATE_STATUS',
+        payload: '{"status":"COMPLETED"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'task',
+        entityId: 'local-1',
+        operation: 'CREATE',
+        payload: '{"title":"Otro hogar"}',
+      ),
+    );
+
+    await db.deleteTask(householdId: 'hh-1', taskId: 'local-1');
+    await db.deletePendingSyncOperationsForEntity(
+      householdId: 'hh-1',
+      entityType: 'task',
+      entityId: 'local-1',
+    );
+
+    expect((await db.getTasksForHousehold('hh-1')).map((t) => t.id), [
+      'task-2',
+    ]);
+    expect((await db.getTasksForHousehold('hh-2')).map((t) => t.id), [
+      'task-hh2',
+    ]);
+
+    final hh1Ops = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'task',
+    );
+    expect(hh1Ops.length, 1);
+    expect(hh1Ops.first.entityId, 'task-2');
+    expect(hh1Ops.first.operation, 'UPDATE_STATUS');
+
+    final hh2Ops = await db.getPendingSyncOperations(
+      'hh-2',
+      entityType: 'task',
+    );
+    expect(hh2Ops.length, 1);
+    expect(hh2Ops.first.entityId, 'local-1');
+  });
 }

@@ -185,6 +185,17 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  /// Deletes a single cached task scoped by [householdId].
+  Future<int> deleteTask({
+    required String householdId,
+    required String taskId,
+  }) {
+    return (delete(cachedTasks)..where(
+          (t) => t.householdId.equals(householdId) & t.id.equals(taskId),
+        ))
+        .go();
+  }
+
   /// Enqueues an offline mutation for later synchronization.
   Future<int> enqueueSyncOperation(PendingSyncOperationsCompanion op) {
     return into(pendingSyncOperations).insert(op);
@@ -224,6 +235,21 @@ class AppDatabase extends _$AppDatabase {
               t.entityId.equals(fromEntityId),
         ))
         .write(PendingSyncOperationsCompanion(entityId: Value(toEntityId)));
+  }
+
+  /// Deletes all queued sync operations for [entityId] in [householdId].
+  Future<int> deletePendingSyncOperationsForEntity({
+    required String householdId,
+    required String entityType,
+    required String entityId,
+  }) {
+    return (delete(pendingSyncOperations)..where(
+          (t) =>
+              t.householdId.equals(householdId) &
+              t.entityType.equals(entityType) &
+              t.entityId.equals(entityId),
+        ))
+        .go();
   }
 
   /// Returns cached tasks belonging to [householdId].
