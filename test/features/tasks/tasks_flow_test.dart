@@ -1362,4 +1362,242 @@ void main() {
       expect(find.text('Lavar ropa blanca'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'syncs queued offline task edits and deletions automatically on reconnect without duplicating or resurrecting tasks',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.upsertTask(
+        CachedTasksCompanion.insert(
+          id: 'task-1',
+          householdId: 'hh-1',
+          title: 'Lavar ropa',
+          priority: 'HIGH',
+          status: 'PENDING',
+          dueDate: const Value('2026-12-17'),
+        ),
+      );
+      await db.upsertTask(
+        CachedTasksCompanion.insert(
+          id: 'task-2',
+          householdId: 'hh-1',
+          title: 'Pagar gas',
+          priority: 'MEDIUM',
+          status: 'PENDING',
+          dueDate: const Value('2026-12-18'),
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 'task-1',
+              householdId: 'hh-1',
+              title: 'Lavar ropa',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+            ),
+            HouseholdTask(
+              id: 'task-2',
+              householdId: 'hh-1',
+              title: 'Pagar gas',
+              priority: 'MEDIUM',
+              status: 'PENDING',
+              dueDate: '2026-12-18',
+            ),
+          ],
+        },
+      );
+      final dashboardGateway = FakeDashboardGateway(taskGateway: taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('task_edit_task-1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Lavar ropa blanca',
+      );
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -180),
+      );
+      await tester.pumpAndSettle();
+      final recurringSwitch = find.byKey(const Key('task_recurring_switch'));
+      await tester.ensureVisible(recurringSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(recurringSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('task_delete_task-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_task_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Comprar leche',
+      );
+      await tester.enterText(
+        find.byKey(const Key('task_due_date_field')),
+        '2026-12-17',
+      );
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      final localEditId = (await db.getTasksForHousehold('hh-1'))
+          .firstWhere((t) => t.title == 'Comprar leche')
+          .id;
+      await tester.tap(find.byKey(Key('task_edit_$localEditId')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Comprar leche descremada',
+      );
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Descartable',
+      );
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      final localDeleteId = (await db.getTasksForHousehold('hh-1'))
+          .firstWhere((t) => t.title == 'Descartable')
+          .id;
+      await tester.tap(find.byKey(Key('task_delete_$localDeleteId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 0);
+      expect(taskGateway.updateCalls, 0);
+      expect(taskGateway.deleteCalls, 0);
+      expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 1);
+      expect(taskGateway.updateCalls, 2);
+      expect(taskGateway.deleteCalls, 1);
+      expect(find.byKey(const Key('tasks_pending_sync_banner')), findsNothing);
+      expect(
+        await db.getPendingSyncOperations('hh-1', entityType: 'task'),
+        isEmpty,
+      );
+
+      final remoteTasks = await taskGateway.getTasks('hh-1');
+      expect(remoteTasks.length, 2);
+      final remoteTask1 = remoteTasks.firstWhere((t) => t.id == 'task-1');
+      expect(remoteTask1.title, 'Lavar ropa blanca');
+      expect(remoteTask1.isRecurring, true);
+      expect(remoteTask1.recurrenceRule, 'Semanal');
+      expect(
+        remoteTasks.firstWhere((t) => t.id == 'srv-1').title,
+        'Comprar leche descremada',
+      );
+
+      final cachedTasks = await db.getTasksForHousehold('hh-1');
+      expect(cachedTasks.map((t) => t.id).toSet(), {'task-1', 'srv-1'});
+      expect(
+        cachedTasks.firstWhere((t) => t.id == 'task-1').title,
+        'Lavar ropa blanca',
+      );
+      expect(
+        cachedTasks.firstWhere((t) => t.id == 'srv-1').title,
+        'Comprar leche descremada',
+      );
+
+      expect(find.text('Lavar ropa blanca'), findsOneWidget);
+      expect(find.text('Comprar leche descremada'), findsOneWidget);
+      expect(find.text('Pagar gas'), findsNothing);
+      expect(find.text('Descartable'), findsNothing);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      expect(taskGateway.createCalls, 1);
+      expect(taskGateway.updateCalls, 2);
+      expect(taskGateway.deleteCalls, 1);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Lavar ropa blanca'), findsOneWidget);
+      expect(find.text('Comprar leche descremada'), findsOneWidget);
+      expect(find.text('Pagar gas'), findsNothing);
+    },
+  );
 }
