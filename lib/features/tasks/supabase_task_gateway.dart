@@ -105,6 +105,22 @@ class SupabaseTaskGateway implements TaskGateway {
     }
   }
 
+  @override
+  Future<void> deleteTask({
+    required String householdId,
+    required String taskId,
+  }) async {
+    try {
+      await _client
+          .from('tasks')
+          .delete()
+          .eq('id', taskId)
+          .eq('household_id', householdId);
+    } on sb.PostgrestException catch (e) {
+      throw TaskFailure(e.message);
+    }
+  }
+
   static HouseholdTask _parseTask(Map<String, dynamic> map) {
     final updatedAtRaw = map['updated_at'] as String?;
     return HouseholdTask(

@@ -187,6 +187,7 @@ class TasksScreen extends ConsumerWidget {
                               ),
                               IconButton(
                                 key: Key('task_edit_${task.id}'),
+                                visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.edit_outlined, size: 18),
                                 tooltip: 'Editar tarea',
                                 onPressed: () => showDialog<void>(
@@ -194,6 +195,18 @@ class TasksScreen extends ConsumerWidget {
                                   builder: (_) =>
                                       _TaskFormDialog(initialTask: task),
                                 ),
+                              ),
+                              IconButton(
+                                key: Key('task_delete_${task.id}'),
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                  color: colors.error,
+                                ),
+                                tooltip: 'Eliminar tarea',
+                                onPressed: () =>
+                                    _confirmDeleteTask(context, ref, task),
                               ),
                             ],
                           ),
@@ -211,6 +224,36 @@ class TasksScreen extends ConsumerWidget {
           builder: (_) => const _TaskFormDialog(),
         ),
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteTask(
+    BuildContext context,
+    WidgetRef ref,
+    HouseholdTask task,
+  ) {
+    final notifier = ref.read(tasksControllerProvider.notifier);
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar tarea'),
+        content: Text('¿Deseas eliminar "${task.title}"?'),
+        actions: [
+          TextButton(
+            key: const Key('cancel_delete_task_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('confirm_delete_task_button'),
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              await notifier.deleteTask(task);
+            },
+            child: const Text('Eliminar'),
+          ),
+        ],
       ),
     );
   }

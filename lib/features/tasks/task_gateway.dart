@@ -137,6 +137,11 @@ abstract class TaskGateway {
     required String taskId,
     required String status,
   });
+
+  Future<void> deleteTask({
+    required String householdId,
+    required String taskId,
+  });
 }
 
 /// Safe empty default for unrelated widget tests.
@@ -169,6 +174,14 @@ class EmptyTaskGateway implements TaskGateway {
     required String householdId,
     required String taskId,
     required String status,
+  }) {
+    throw UnimplementedError('TaskGateway not configured');
+  }
+
+  @override
+  Future<void> deleteTask({
+    required String householdId,
+    required String taskId,
   }) {
     throw UnimplementedError('TaskGateway not configured');
   }

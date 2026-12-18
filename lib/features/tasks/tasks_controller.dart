@@ -236,6 +236,33 @@ class TasksController extends Notifier<TasksState> {
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
+  /// Deletes a task online, removes it from local SQLite, and refreshes dashboard.
+  Future<void> deleteTask(HouseholdTask task) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    await ref
+        .read(taskGatewayProvider)
+        .deleteTask(householdId: householdId, taskId: task.id);
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.deleteTask(householdId: householdId, taskId: task.id);
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        tasks: [
+          for (final t in state.tasks)
+            if (t.id != task.id) t,
+        ],
+      );
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
   /// Toggles a task between COMPLETED and PENDING online or queues offline.
   Future<void> toggleTaskStatus(HouseholdTask task) async {
     final householdId = ref
