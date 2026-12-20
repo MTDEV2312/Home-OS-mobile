@@ -338,6 +338,22 @@ class AppDatabase extends _$AppDatabase {
     return into(cachedExpenses).insertOnConflictUpdate(expense);
   }
 
+  /// Deletes a single cached expense scoped by [householdId].
+  Future<int> deleteExpense({
+    required String householdId,
+    required String expenseId,
+  }) {
+    return (delete(cachedExpenses)..where(
+          (t) => t.householdId.equals(householdId) & t.id.equals(expenseId),
+        ))
+        .go();
+  }
+
+  /// Inserts or updates a single budget row in the local cache.
+  Future<void> upsertBudget(CachedBudgetsCompanion budget) {
+    return into(cachedBudgets).insertOnConflictUpdate(budget);
+  }
+
   /// Replaces a locally generated expense ID with its synced server row.
   Future<void> replaceExpenseId({
     required String localId,
