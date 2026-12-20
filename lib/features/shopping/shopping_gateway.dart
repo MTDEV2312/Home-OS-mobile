@@ -172,6 +172,18 @@ abstract class ShoppingGateway {
     required String name,
   });
 
+  Future<ShoppingListModel> updateShoppingList({
+    required String householdId,
+    required String listId,
+    String? name,
+    bool? isArchived,
+  });
+
+  Future<void> deleteShoppingList({
+    required String householdId,
+    required String listId,
+  });
+
   Future<ShoppingItemModel> addShoppingItem({
     required String householdId,
     required String listId,
@@ -198,6 +210,24 @@ class EmptyShoppingGateway implements ShoppingGateway {
   Future<ShoppingListModel> createShoppingList({
     required String householdId,
     required String name,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
+
+  @override
+  Future<ShoppingListModel> updateShoppingList({
+    required String householdId,
+    required String listId,
+    String? name,
+    bool? isArchived,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
+
+  @override
+  Future<void> deleteShoppingList({
+    required String householdId,
+    required String listId,
   }) {
     throw UnimplementedError('ShoppingGateway not configured');
   }
