@@ -170,6 +170,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 icon: const Icon(Icons.task_alt),
                                 label: const Text('Tareas'),
                               ),
+                              OutlinedButton.icon(
+                                key: const Key('open_shopping_button'),
+                                onPressed: () => context.go('/shopping'),
+                                icon: const Icon(Icons.shopping_cart_outlined),
+                                label: const Text('Compras'),
+                              ),
                             ],
                           ),
                         ],

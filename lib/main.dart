@@ -14,6 +14,7 @@ import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
 import 'package:home_os_mobile/features/households/supabase_household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/shopping/shopping_screen.dart';
 import 'package:home_os_mobile/features/tasks/supabase_task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_screen.dart';
@@ -118,6 +119,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const MembersScreen(),
       ),
       GoRoute(path: '/tasks', builder: (context, state) => const TasksScreen()),
+      GoRoute(
+        path: '/shopping',
+        builder: (context, state) => const ShoppingScreen(),
+      ),
       GoRoute(
         path: '/',
         builder: (context, state) => const AuthenticatedHomeScreen(),
