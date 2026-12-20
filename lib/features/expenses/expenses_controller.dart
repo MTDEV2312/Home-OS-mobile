@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,6 +125,7 @@ class ExpensesState {
 /// Loads and caches expenses, budgets, and categories for the active household.
 class ExpensesController extends Notifier<ExpensesState> {
   bool _disposed = false;
+  int _localIdSeq = 0;
 
   static const _syncEntityTypes = ['expense'];
 
@@ -216,10 +218,56 @@ class ExpensesController extends Notifier<ExpensesState> {
       categoryName: input.categoryName,
     );
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final now = ref.read(clockProvider)();
+      final localId =
+          'local-expense-${now.microsecondsSinceEpoch}-${++_localIdSeq}';
+      final localExpense = ExpenseModel(
+        id: localId,
+        householdId: householdId,
+        description: normalized.description,
+        amount: normalized.amount,
+        date: normalized.date,
+        payerId: normalized.payerId,
+        categoryId: normalized.categoryId,
+        categoryName: normalized.categoryName,
+        createdAt: now,
+      );
+      if (db != null) {
+        await db.upsertExpense(_expenseToCompanion(householdId, localExpense));
+      }
+      final pendingCount = await _enqueueExpenseSync(
+        db: db,
+        householdId: householdId,
+        entityId: localId,
+        operation: 'CREATE',
+        payload: {
+          'amount': normalized.amount,
+          'description': normalized.description,
+          'date': normalized.date,
+          'payer_id': normalized.payerId,
+          'category_id': normalized.categoryId,
+          'category_name': normalized.categoryName,
+        },
+      );
+      if (!_disposed) {
+        final nextExpenses = [...state.expenses, localExpense]
+          ..sort((a, b) => b.date.compareTo(a.date));
+        state = state.copyWith(
+          expenses: nextExpenses,
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
     final created = await ref
         .read(expenseGatewayProvider)
         .createExpense(householdId: householdId, input: normalized);
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertExpense(_expenseToCompanion(householdId, created));
     }
@@ -229,6 +277,31 @@ class ExpensesController extends Notifier<ExpensesState> {
       state = state.copyWith(expenses: nextExpenses);
     }
     await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
+  Future<int> _enqueueExpenseSync({
+    required AppDatabase? db,
+    required String householdId,
+    required String entityId,
+    required String operation,
+    required Map<String, Object?> payload,
+  }) async {
+    if (db == null) {
+      return state.pendingSyncCount + 1;
+    }
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: householdId,
+        entityType: 'expense',
+        entityId: entityId,
+        operation: operation,
+        payload: jsonEncode(payload),
+      ),
+    );
+    return (await db.getPendingSyncOperations(
+      householdId,
+      entityTypes: _syncEntityTypes,
+    )).length;
   }
 
   /// Reloads expenses, budgets, and categories for the active household.
