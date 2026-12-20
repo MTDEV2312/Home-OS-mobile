@@ -42,10 +42,14 @@ class FakeAuthGateway implements AuthGateway {
 }
 
 class FakeHouseholdGateway implements HouseholdGateway {
-  FakeHouseholdGateway({List<UserHousehold> households = const []})
-    : _households = List.of(households);
+  FakeHouseholdGateway({
+    List<UserHousehold> households = const [],
+    List<HouseholdMemberDetails> members = const [],
+  }) : _households = List.of(households),
+       _members = List.of(members);
 
   final List<UserHousehold> _households;
+  final List<HouseholdMemberDetails> _members;
 
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
@@ -64,7 +68,7 @@ class FakeHouseholdGateway implements HouseholdGateway {
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(
     String householdId,
   ) async {
-    return const [];
+    return List.of(_members);
   }
 
   @override
@@ -82,11 +86,43 @@ class FakeHouseholdGateway implements HouseholdGateway {
 }
 
 class FakeDashboardGateway implements DashboardGateway {
-  const FakeDashboardGateway();
+  const FakeDashboardGateway({this.expenseGateway});
+
+  final FakeExpenseGateway? expenseGateway;
 
   @override
   Future<DashboardSnapshot> fetchDashboard(String householdId) async {
-    return const DashboardSnapshot();
+    final gateway = expenseGateway;
+    if (gateway == null) {
+      return const DashboardSnapshot();
+    }
+    final data = await gateway.getExpensesData(householdId);
+    return DashboardSnapshot(
+      expenses: [
+        for (final e in data.expenses)
+          DashboardExpense(
+            id: e.id,
+            householdId: e.householdId,
+            description: e.description,
+            amount: e.amount,
+            date: e.date,
+            payerId: e.payerId,
+            categoryId: e.categoryId,
+            categoryName: e.categoryName,
+            createdAt: e.createdAt,
+          ),
+      ],
+      budgets: [
+        for (final b in data.budgets)
+          DashboardBudget(
+            id: b.id,
+            householdId: b.householdId,
+            amount: b.amount,
+            period: b.period,
+            startDate: b.startDate,
+          ),
+      ],
+    );
   }
 }
 
@@ -130,6 +166,7 @@ class FakeExpenseGateway implements ExpenseGateway {
   final Map<String, List<ExpenseModel>> _expensesByHousehold;
   final Map<String, List<ExpenseBudgetModel>> _budgetsByHousehold;
   final Map<String, List<ExpenseCategoryModel>> _categoriesByHousehold;
+  int createExpenseCalls = 0;
 
   @override
   Future<ExpensesData> getExpensesData(String householdId) async {
@@ -145,6 +182,26 @@ class FakeExpenseGateway implements ExpenseGateway {
       budgets: List.of(_budgetsByHousehold[householdId] ?? const []),
       categories: categories,
     );
+  }
+
+  @override
+  Future<ExpenseModel> createExpense({
+    required String householdId,
+    required CreateExpenseInput input,
+  }) async {
+    createExpenseCalls++;
+    final created = ExpenseModel(
+      id: 'srv-exp-$createExpenseCalls',
+      householdId: householdId,
+      description: input.description,
+      amount: input.amount,
+      date: input.date,
+      payerId: input.payerId,
+      categoryId: input.categoryId,
+      categoryName: input.categoryName,
+    );
+    _expensesByHousehold.putIfAbsent(householdId, () => []).add(created);
+    return created;
   }
 
   void removeExpenseExternally(String householdId, String expenseId) {
@@ -442,6 +499,204 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'creates a new expense online, validates required amount and description, and updates monthly totals and dashboard',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        members: const [
+          HouseholdMemberDetails(
+            memberId: 'mem-1',
+            userId: 'user-1',
+            email: 'ana@test.invalid',
+            name: 'Ana Terán',
+            role: HouseholdRole.owner,
+          ),
+          HouseholdMemberDetails(
+            memberId: 'mem-2',
+            userId: 'user-2',
+            email: 'luis@test.invalid',
+            name: 'Luis Pérez',
+            role: HouseholdRole.member,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway(
+        budgetsByHousehold: const {
+          'hh-1': [
+            ExpenseBudgetModel(
+              id: 'bud-1',
+              householdId: 'hh-1',
+              amount: 1000,
+              period: 'MONTHLY',
+              startDate: '2026-12-01',
+            ),
+          ],
+        },
+        categoriesByHousehold: const {
+          'hh-1': [
+            ExpenseCategoryModel(
+              id: 'cat-1',
+              householdId: 'hh-1',
+              name: 'Alimentación',
+            ),
+            ExpenseCategoryModel(
+              id: 'cat-2',
+              householdId: 'hh-1',
+              name: 'Salud',
+            ),
+          ],
+        },
+        expensesByHousehold: const {
+          'hh-1': [
+            ExpenseModel(
+              id: 'exp-1',
+              householdId: 'hh-1',
+              description: 'Supermercado',
+              amount: 300,
+              date: '2026-12-18T12:00:00.000Z',
+              categoryId: 'cat-1',
+              categoryName: 'Alimentación',
+              payerId: 'user-1',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(expenseGateway: expenseGateway),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('new_expense_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_expense_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ingresa un monto válido'), findsOneWidget);
+      expect(find.text('La descripción es requerida'), findsOneWidget);
+      expect(expenseGateway.createExpenseCalls, 0);
+
+      await tester.enterText(
+        find.byKey(const Key('expense_amount_field')),
+        '150',
+      );
+      await tester.enterText(
+        find.byKey(const Key('expense_description_field')),
+        'Farmacia',
+      );
+      await tester.tap(find.byKey(const Key('expense_category_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Salud').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('expense_payer_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Luis Pérez').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('expense_date_field')),
+        '2026-12-20',
+      );
+      await tester.tap(find.byKey(const Key('save_expense_button')));
+      await tester.pumpAndSettle();
+
+      expect(expenseGateway.createExpenseCalls, 1);
+      expect(find.text('Farmacia'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 450'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_available')),
+          matching: find.text('\$ 550'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_budget_progress')),
+          matching: find.text('45% utilizado'),
+        ),
+        findsOneWidget,
+      );
+
+      final cachedRow = (await db.getExpensesForHousehold('hh-1'))
+          .firstWhere((e) => e.id == 'srv-exp-1');
+      expect(cachedRow.description, 'Farmacia');
+      expect(cachedRow.amount, 150.0);
+      expect(cachedRow.payerId, 'user-2');
+      expect(cachedRow.categoryId, 'cat-2');
+      expect(cachedRow.categoryName, 'Salud');
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_expenses')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_spent')),
+          matching: find.text('\$ 450'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Farmacia'), findsOneWidget);
     },
   );
 }
