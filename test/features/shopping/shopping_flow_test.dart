@@ -1646,4 +1646,362 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'syncs queued offline shopping list and item edits, archives, and deletions automatically on reconnect without duplicating or resurrecting records',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-1',
+          householdId: 'hh-1',
+          name: 'Super',
+          createdAt: Value(DateTime(2026, 12, 20, 10)),
+        ),
+      );
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-2',
+          householdId: 'hh-1',
+          name: 'Farmacia',
+          createdAt: Value(DateTime(2026, 12, 20, 9)),
+        ),
+      );
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-3',
+          householdId: 'hh-1',
+          name: 'Ferretería',
+          createdAt: Value(DateTime(2026, 12, 20, 8)),
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-1',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Leche',
+          quantity: const Value('1 litros'),
+          category: const Value('Supermercado'),
+          isPurchased: const Value(false),
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-2',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Pan',
+          quantity: const Value('1 unidades'),
+          category: const Value('Supermercado'),
+          isPurchased: const Value(false),
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-3',
+          listId: 'list-3',
+          householdId: 'hh-1',
+          itemName: 'Clavos',
+          quantity: const Value('1 cajas'),
+          category: const Value('Ferretería'),
+          isPurchased: const Value(false),
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway(
+        listsByHousehold: const {
+          'hh-1': [
+            ShoppingListModel(
+              id: 'list-1',
+              householdId: 'hh-1',
+              name: 'Super',
+            ),
+            ShoppingListModel(
+              id: 'list-2',
+              householdId: 'hh-1',
+              name: 'Farmacia',
+            ),
+            ShoppingListModel(
+              id: 'list-3',
+              householdId: 'hh-1',
+              name: 'Ferretería',
+            ),
+          ],
+        },
+        itemsByHousehold: const {
+          'hh-1': [
+            ShoppingItemModel(
+              id: 'item-1',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Leche',
+              quantity: '1 litros',
+              category: 'Supermercado',
+              isPurchased: false,
+            ),
+            ShoppingItemModel(
+              id: 'item-2',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Pan',
+              quantity: '1 unidades',
+              category: 'Supermercado',
+              isPurchased: false,
+            ),
+            ShoppingItemModel(
+              id: 'item-3',
+              listId: 'list-3',
+              householdId: 'hh-1',
+              itemName: 'Clavos',
+              quantity: '1 cajas',
+              category: 'Ferretería',
+              isPurchased: false,
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20, 12)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      // 1. Rename list-1 offline.
+      await tester.tap(find.byKey(const Key('rename_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Super semanal',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      // 2. Edit item-1 offline.
+      await tester.tap(find.byKey(const Key('shopping_item_edit_item-1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Leche entera',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+
+      // 3. Delete item-2 offline.
+      await tester.tap(find.byKey(const Key('shopping_item_delete_item-2')));
+      await tester.pumpAndSettle();
+
+      // 4. Archive list-2 offline.
+      await tester.tap(find.byKey(const Key('shopping_list_chip_list-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('archive_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      // 5. Delete list-3 offline.
+      await tester.tap(find.byKey(const Key('shopping_list_chip_list-3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_list_button')));
+      await tester.pumpAndSettle();
+
+      // 6. Create local list, rename it, add local item, and edit it offline.
+      await tester.tap(find.byKey(const Key('new_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Viaje',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('rename_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Viaje largo',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_shopping_item_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Agua',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+
+      final localItemId = (await db.getShoppingItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.itemName == 'Agua')
+          .id;
+      await tester.tap(find.byKey(Key('shopping_item_edit_$localItemId')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Agua mineral',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 0);
+      expect(shoppingGateway.updateListCalls, 0);
+      expect(shoppingGateway.deleteListCalls, 0);
+      expect(shoppingGateway.addItemCalls, 0);
+      expect(shoppingGateway.updateItemCalls, 0);
+      expect(shoppingGateway.deleteItemCalls, 0);
+      expect(find.text('9 cambios pendientes de sincronizar'), findsOneWidget);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 1);
+      expect(shoppingGateway.updateListCalls, 3);
+      expect(shoppingGateway.deleteListCalls, 1);
+      expect(shoppingGateway.addItemCalls, 1);
+      expect(shoppingGateway.updateItemCalls, 2);
+      expect(shoppingGateway.deleteItemCalls, 1);
+      expect(
+        find.byKey(const Key('shopping_pending_sync_banner')),
+        findsNothing,
+      );
+      expect(
+        await db.getPendingSyncOperations(
+          'hh-1',
+          entityTypes: ['shopping_list', 'shopping_list_item'],
+        ),
+        isEmpty,
+      );
+
+      final remote = await shoppingGateway.getShoppingData('hh-1');
+      expect(remote.lists.map((l) => l.id).toSet(), {
+        'list-1',
+        'list-2',
+        'srv-list-1',
+      });
+      expect(
+        remote.lists.firstWhere((l) => l.id == 'list-1').name,
+        'Super semanal',
+      );
+      expect(
+        remote.lists.firstWhere((l) => l.id == 'list-2').isArchived,
+        true,
+      );
+      expect(
+        remote.lists.firstWhere((l) => l.id == 'srv-list-1').name,
+        'Viaje largo',
+      );
+
+      expect(remote.items.map((i) => i.id).toSet(), {'item-1', 'srv-item-1'});
+      expect(
+        remote.items.firstWhere((i) => i.id == 'item-1').itemName,
+        'Leche entera',
+      );
+      final syncedItem = remote.items.firstWhere((i) => i.id == 'srv-item-1');
+      expect(syncedItem.itemName, 'Agua mineral');
+      expect(syncedItem.listId, 'srv-list-1');
+
+      final cachedLists = await db.getShoppingListsForHousehold('hh-1');
+      expect(cachedLists.map((l) => l.id).toSet(), {
+        'list-1',
+        'list-2',
+        'srv-list-1',
+      });
+      expect(
+        cachedLists.firstWhere((l) => l.id == 'list-1').name,
+        'Super semanal',
+      );
+      expect(
+        cachedLists.firstWhere((l) => l.id == 'list-2').isArchived,
+        true,
+      );
+      expect(
+        cachedLists.firstWhere((l) => l.id == 'srv-list-1').name,
+        'Viaje largo',
+      );
+
+      final cachedItems = await db.getShoppingItemsForHousehold('hh-1');
+      expect(cachedItems.map((i) => i.id).toSet(), {'item-1', 'srv-item-1'});
+      expect(
+        cachedItems.firstWhere((i) => i.id == 'item-1').itemName,
+        'Leche entera',
+      );
+      expect(
+        cachedItems.firstWhere((i) => i.id == 'srv-item-1').itemName,
+        'Agua mineral',
+      );
+      expect(
+        cachedItems.firstWhere((i) => i.id == 'srv-item-1').listId,
+        'srv-list-1',
+      );
+
+      expect(find.text('Viaje largo (0/1)'), findsOneWidget);
+      expect(find.text('Agua mineral'), findsOneWidget);
+
+      // Idempotency on duplicate reconnect signal.
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      expect(shoppingGateway.createListCalls, 1);
+      expect(shoppingGateway.updateListCalls, 3);
+      expect(shoppingGateway.deleteListCalls, 1);
+      expect(shoppingGateway.addItemCalls, 1);
+      expect(shoppingGateway.updateItemCalls, 2);
+      expect(shoppingGateway.deleteItemCalls, 1);
+    },
+  );
 }
