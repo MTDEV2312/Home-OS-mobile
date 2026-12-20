@@ -1417,4 +1417,233 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'edits, archives, and deletes shopping lists and items offline, canceling queued ops for unsynced local records',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-1',
+          householdId: 'hh-1',
+          name: 'Super',
+          createdAt: Value(DateTime(2026, 12, 20, 10)),
+        ),
+      );
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-2',
+          householdId: 'hh-1',
+          name: 'Farmacia',
+          createdAt: Value(DateTime(2026, 12, 20, 9)),
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-1',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Leche',
+          quantity: const Value('1 litros'),
+          category: const Value('Supermercado'),
+          isPurchased: const Value(false),
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-2',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Pan',
+          quantity: const Value('1 unidades'),
+          category: const Value('Supermercado'),
+          isPurchased: const Value(false),
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway();
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20, 12)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      // 1. Rename remote list offline.
+      await tester.tap(find.byKey(const Key('rename_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Super semanal',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Super semanal (0/2)'), findsOneWidget);
+      expect(find.text('1 cambio pendiente de sincronizar'), findsOneWidget);
+
+      // 2. Edit remote item offline.
+      await tester.tap(find.byKey(const Key('shopping_item_edit_item-1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Leche entera',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leche entera'), findsOneWidget);
+      expect(find.text('2 cambios pendientes de sincronizar'), findsOneWidget);
+
+      // 3. Delete remote item offline.
+      await tester.tap(find.byKey(const Key('shopping_item_delete_item-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pan'), findsNothing);
+      expect(find.text('3 cambios pendientes de sincronizar'), findsOneWidget);
+
+      // 4. Switch to second remote list and archive it offline.
+      await tester.tap(find.byKey(const Key('shopping_list_chip_list-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('archive_shopping_list_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Farmacia (0/0)'), findsNothing);
+      expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
+
+      // 5. Create local list and local child item offline.
+      await tester.tap(find.byKey(const Key('new_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Temporal',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_shopping_item_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Chicle',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Chicle'), findsOneWidget);
+      expect(find.text('6 cambios pendientes de sincronizar'), findsOneWidget);
+
+      // 6. Delete local list offline — cancels queued CREATE ops for list and child.
+      await tester.tap(find.byKey(const Key('delete_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_list_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Temporal (0/1)'), findsNothing);
+      expect(find.text('Chicle'), findsNothing);
+      expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
+
+      // 7. Add and delete local item inside remote list — cancels its queued CREATE op.
+      await tester.tap(find.byKey(const Key('add_shopping_item_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Descartar',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Descartar'), findsOneWidget);
+      expect(find.text('5 cambios pendientes de sincronizar'), findsOneWidget);
+
+      final localItemId = (await db.getShoppingItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.itemName == 'Descartar')
+          .id;
+      await tester.tap(
+        find.byKey(Key('shopping_item_delete_$localItemId')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Descartar'), findsNothing);
+      expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
+
+      expect(shoppingGateway.createListCalls, 0);
+      expect(shoppingGateway.updateListCalls, 0);
+      expect(shoppingGateway.deleteListCalls, 0);
+      expect(shoppingGateway.addItemCalls, 0);
+      expect(shoppingGateway.updateItemCalls, 0);
+      expect(shoppingGateway.deleteItemCalls, 0);
+
+      final cachedLists = await db.getShoppingListsForHousehold('hh-1');
+      expect(cachedLists.length, 2);
+      final list1 = cachedLists.firstWhere((l) => l.id == 'list-1');
+      expect(list1.name, 'Super semanal');
+      expect(list1.isArchived, false);
+      final list2 = cachedLists.firstWhere((l) => l.id == 'list-2');
+      expect(list2.isArchived, true);
+
+      final cachedItems = await db.getShoppingItemsForHousehold('hh-1');
+      expect(cachedItems.map((i) => i.id).toList(), ['item-1']);
+      expect(cachedItems.single.itemName, 'Leche entera');
+
+      final pendingOps = await db.getPendingSyncOperations(
+        'hh-1',
+        entityTypes: ['shopping_list', 'shopping_list_item'],
+      );
+      expect(
+        pendingOps.map((o) => (o.entityType, o.entityId, o.operation)).toList(),
+        [
+          ('shopping_list', 'list-1', 'UPDATE'),
+          ('shopping_list_item', 'item-1', 'UPDATE'),
+          ('shopping_list_item', 'item-2', 'DELETE'),
+          ('shopping_list', 'list-2', 'UPDATE'),
+        ],
+      );
+    },
+  );
 }
