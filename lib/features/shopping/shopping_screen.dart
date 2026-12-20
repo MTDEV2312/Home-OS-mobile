@@ -89,6 +89,31 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                   ),
                 ),
               ),
+            if (!state.isLoading)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      key: const Key('shopping_filter_active'),
+                      label: const Text('Activas'),
+                      selected: !state.showArchived,
+                      onSelected: (_) => ref
+                          .read(shoppingControllerProvider.notifier)
+                          .setShowArchived(false),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      key: const Key('shopping_filter_archived'),
+                      label: const Text('Archivadas'),
+                      selected: state.showArchived,
+                      onSelected: (_) => ref
+                          .read(shoppingControllerProvider.notifier)
+                          .setShowArchived(true),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: state.isLoading
                   ? const Center(child: CircularProgressIndicator())
@@ -105,14 +130,20 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('No hay listas de compras'),
-                            const SizedBox(height: 16),
-                            FilledButton.icon(
-                              key: const Key('new_shopping_list_button'),
-                              onPressed: _openNewListDialog,
-                              icon: const Icon(Icons.add),
-                              label: const Text('Crear primera lista'),
+                            Text(
+                              state.showArchived
+                                  ? 'No hay listas archivadas'
+                                  : 'No hay listas de compras',
                             ),
+                            if (!state.showArchived) ...[
+                              const SizedBox(height: 16),
+                              FilledButton.icon(
+                                key: const Key('new_shopping_list_button'),
+                                onPressed: _openListFormDialog,
+                                icon: const Icon(Icons.add),
+                                label: const Text('Crear primera lista'),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -125,7 +156,7 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                 children: [
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                     child: Row(
                       children: [
                         for (final list in lists) ...[
@@ -141,12 +172,13 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                           ),
                           const SizedBox(width: 8),
                         ],
-                        ActionChip(
-                          key: const Key('new_shopping_list_button'),
-                          avatar: const Icon(Icons.add, size: 16),
-                          label: const Text('Nueva lista'),
-                          onPressed: _openNewListDialog,
-                        ),
+                        if (!state.showArchived)
+                          ActionChip(
+                            key: const Key('new_shopping_list_button'),
+                            avatar: const Icon(Icons.add, size: 16),
+                            label: const Text('Nueva lista'),
+                            onPressed: _openListFormDialog,
+                          ),
                       ],
                     ),
                   ),
@@ -165,7 +197,6 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Expanded(
                                   child: Text(
@@ -175,13 +206,56 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                                     ),
                                   ),
                                 ),
-                                Text(
-                                  '${state.purchasedCountForList(activeList.id)}/${activeItems.length} comprados',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
+                                IconButton(
+                                  key: const Key('rename_shopping_list_button'),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Renombrar lista',
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
                                   ),
+                                  onPressed: () =>
+                                      _openListFormDialog(activeList),
+                                ),
+                                IconButton(
+                                  key: const Key('archive_shopping_list_button'),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: activeList.isArchived
+                                      ? 'Restaurar lista'
+                                      : 'Archivar lista',
+                                  icon: Icon(
+                                    activeList.isArchived
+                                        ? Icons.unarchive_outlined
+                                        : Icons.archive_outlined,
+                                    size: 18,
+                                  ),
+                                  onPressed: () => ref
+                                      .read(shoppingControllerProvider.notifier)
+                                      .setListArchived(
+                                        activeList,
+                                        !activeList.isArchived,
+                                      ),
+                                ),
+                                IconButton(
+                                  key: const Key('delete_shopping_list_button'),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Eliminar lista',
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: colors.error,
+                                  ),
+                                  onPressed: () =>
+                                      _confirmDeleteList(activeList),
                                 ),
                               ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${state.purchasedCountForList(activeList.id)}/${activeItems.length} comprados',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             LinearProgressIndicator(
@@ -312,7 +386,7 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
           ],
         ),
       ),
-      floatingActionButton: activeList == null
+      floatingActionButton: activeList == null || state.showArchived
           ? null
           : FloatingActionButton(
               key: const Key('add_shopping_item_button'),
@@ -325,28 +399,66 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
     );
   }
 
-  void _openNewListDialog() {
+  void _openListFormDialog([ShoppingListModel? initialList]) {
     showDialog<void>(
       context: context,
-      builder: (_) => const _CreateShoppingListDialog(),
+      builder: (_) => _ShoppingListFormDialog(initialList: initialList),
+    );
+  }
+
+  Future<void> _confirmDeleteList(ShoppingListModel list) {
+    final notifier = ref.read(shoppingControllerProvider.notifier);
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar lista'),
+        content: Text(
+          '¿Deseas eliminar la lista "${list.name}" y todos sus ítems?',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel_delete_list_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('confirm_delete_list_button'),
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              await notifier.deleteList(list);
+            },
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _CreateShoppingListDialog extends ConsumerStatefulWidget {
-  const _CreateShoppingListDialog();
+class _ShoppingListFormDialog extends ConsumerStatefulWidget {
+  const _ShoppingListFormDialog({this.initialList});
+
+  final ShoppingListModel? initialList;
 
   @override
-  ConsumerState<_CreateShoppingListDialog> createState() =>
-      _CreateShoppingListDialogState();
+  ConsumerState<_ShoppingListFormDialog> createState() =>
+      _ShoppingListFormDialogState();
 }
 
-class _CreateShoppingListDialogState
-    extends ConsumerState<_CreateShoppingListDialog> {
+class _ShoppingListFormDialogState
+    extends ConsumerState<_ShoppingListFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
+  late final TextEditingController _nameController;
   bool _submitting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: widget.initialList?.name ?? '',
+    );
+  }
 
   @override
   void dispose() {
@@ -363,9 +475,15 @@ class _CreateShoppingListDialogState
     });
 
     try {
-      await ref
-          .read(shoppingControllerProvider.notifier)
-          .createList(_nameController.text.trim());
+      final controller = ref.read(shoppingControllerProvider.notifier);
+      if (widget.initialList == null) {
+        await controller.createList(_nameController.text.trim());
+      } else {
+        await controller.renameList(
+          widget.initialList!,
+          _nameController.text.trim(),
+        );
+      }
       if (mounted) {
         Navigator.of(context).pop();
       }
@@ -379,7 +497,9 @@ class _CreateShoppingListDialogState
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'No se pudo crear la lista';
+          _error = widget.initialList == null
+              ? 'No se pudo crear la lista'
+              : 'No se pudo actualizar la lista';
           _submitting = false;
         });
       }
@@ -388,8 +508,9 @@ class _CreateShoppingListDialogState
 
   @override
   Widget build(BuildContext context) {
+    final isEditing = widget.initialList != null;
     return AlertDialog(
-      title: const Text('Nueva lista'),
+      title: Text(isEditing ? 'Editar lista' : 'Nueva lista'),
       content: SizedBox(
         width: 320,
         child: Form(
@@ -425,7 +546,7 @@ class _CreateShoppingListDialogState
         FilledButton(
           key: const Key('save_shopping_list_button'),
           onPressed: _submitting ? null : _submit,
-          child: const Text('Guardar'),
+          child: Text(isEditing ? 'Guardar cambios' : 'Guardar'),
         ),
       ],
     );
