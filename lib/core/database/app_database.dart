@@ -45,7 +45,22 @@ class CachedExpenses extends Table {
   TextColumn get description => text()();
   RealColumn get amount => real()();
   TextColumn get date => text()();
+  TextColumn get payerId => text().nullable()();
+  TextColumn get categoryId => text().nullable()();
   TextColumn get categoryName => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Cached expense categories scoped by `household_id`.
+class CachedExpenseCategories extends Table {
+  TextColumn get id => text()();
+  TextColumn get householdId => text()();
+  TextColumn get name => text()();
+  TextColumn get icon => text().nullable()();
+  TextColumn get color => text().nullable()();
   DateTimeColumn get createdAt => dateTime().nullable()();
 
   @override
@@ -112,6 +127,7 @@ class PendingSyncOperations extends Table {
     CachedHouseholds,
     CachedTasks,
     CachedExpenses,
+    CachedExpenseCategories,
     CachedBudgets,
     CachedShoppingLists,
     CachedShoppingListItems,
@@ -126,7 +142,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -141,6 +157,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.createTable(cachedShoppingLists);
         await m.createTable(cachedShoppingListItems);
+      }
+      if (from < 4) {
+        await m.addColumn(cachedExpenses, cachedExpenses.payerId);
+        await m.addColumn(cachedExpenses, cachedExpenses.categoryId);
+        await m.createTable(cachedExpenseCategories);
       }
     },
   );
@@ -304,11 +325,81 @@ class AppDatabase extends _$AppDatabase {
     )..where((t) => t.householdId.equals(householdId))).get();
   }
 
-  /// Returns cached expenses belonging to [householdId].
+  /// Returns cached expenses belonging to [householdId], newest first.
   Future<List<CachedExpense>> getExpensesForHousehold(String householdId) {
-    return (select(
-      cachedExpenses,
-    )..where((t) => t.householdId.equals(householdId))).get();
+    return (select(cachedExpenses)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.desc(t.date)]))
+        .get();
+  }
+
+  /// Inserts or updates a single expense row in the local cache.
+  Future<void> upsertExpense(CachedExpensesCompanion expense) {
+    return into(cachedExpenses).insertOnConflictUpdate(expense);
+  }
+
+  /// Replaces a locally generated expense ID with its synced server row.
+  Future<void> replaceExpenseId({
+    required String localId,
+    required CachedExpensesCompanion syncedExpense,
+  }) {
+    return transaction(() async {
+      await (delete(cachedExpenses)..where((t) => t.id.equals(localId))).go();
+      await into(cachedExpenses).insertOnConflictUpdate(syncedExpense);
+    });
+  }
+
+  /// Replaces cached expense categories for [householdId] atomically.
+  Future<void> replaceExpenseCategoriesForHousehold(
+    String householdId,
+    List<CachedExpenseCategoriesCompanion> rows,
+  ) {
+    return transaction(() async {
+      await (delete(
+        cachedExpenseCategories,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      if (rows.isNotEmpty) {
+        await batch((b) => b.insertAll(cachedExpenseCategories, rows));
+      }
+    });
+  }
+
+  /// Returns cached expense categories for [householdId] sorted by name.
+  Future<List<CachedExpenseCategory>> getExpenseCategoriesForHousehold(
+    String householdId,
+  ) {
+    return (select(cachedExpenseCategories)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+  }
+
+  /// Replaces cached expenses, budgets, and categories for [householdId].
+  Future<void> replaceExpensesDataForHousehold({
+    required String householdId,
+    required List<CachedExpensesCompanion> expenses,
+    required List<CachedBudgetsCompanion> budgets,
+    required List<CachedExpenseCategoriesCompanion> categories,
+  }) {
+    return transaction(() async {
+      await (delete(
+        cachedExpenses,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedBudgets,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedExpenseCategories,
+      )..where((t) => t.householdId.equals(householdId))).go();
+
+      await batch((b) {
+        if (expenses.isNotEmpty) b.insertAll(cachedExpenses, expenses);
+        if (budgets.isNotEmpty) b.insertAll(cachedBudgets, budgets);
+        if (categories.isNotEmpty) {
+          b.insertAll(cachedExpenseCategories, categories);
+        }
+      });
+    });
   }
 
   /// Returns cached budgets belonging to [householdId].
