@@ -141,7 +141,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     );
   }
 
-  /// Renames a shopping list online and updates the local SQLite cache.
+  /// Renames a shopping list online or queues offline and updates SQLite cache.
   Future<void> renameList(ShoppingListModel list, String newName) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -156,6 +156,37 @@ class ShoppingController extends Notifier<ShoppingState> {
       throw const ShoppingFailure('El nombre es requerido');
     }
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = list.copyWith(
+        name: trimmed,
+        updatedAt: ref.read(clockProvider)(),
+      );
+      if (db != null) {
+        await db.upsertShoppingList(_listToCompanion(householdId, updated));
+      }
+      final pendingCount = await _enqueueShoppingSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'shopping_list',
+        entityId: list.id,
+        operation: 'UPDATE',
+        payload: {'name': trimmed},
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          lists: [
+            for (final l in state.lists)
+              if (l.id == updated.id) updated else l,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     final updated = await ref
         .read(shoppingGatewayProvider)
         .updateShoppingList(
@@ -163,7 +194,6 @@ class ShoppingController extends Notifier<ShoppingState> {
           listId: list.id,
           name: trimmed,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertShoppingList(_listToCompanion(householdId, updated));
     }
@@ -177,7 +207,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
-  /// Archives or restores a shopping list online and updates SQLite cache.
+  /// Archives or restores a shopping list online or queues offline.
   Future<void> setListArchived(ShoppingListModel list, bool isArchived) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -186,6 +216,47 @@ class ShoppingController extends Notifier<ShoppingState> {
         .id;
     if (householdId == null) return;
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = list.copyWith(
+        isArchived: isArchived,
+        updatedAt: ref.read(clockProvider)(),
+      );
+      if (db != null) {
+        await db.upsertShoppingList(_listToCompanion(householdId, updated));
+      }
+      final pendingCount = await _enqueueShoppingSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'shopping_list',
+        entityId: list.id,
+        operation: 'UPDATE',
+        payload: {'is_archived': isArchived},
+      );
+      if (!_disposed) {
+        final nextLists = [
+          for (final l in state.lists)
+            if (l.id == updated.id) updated else l,
+        ];
+        final visible = nextLists
+            .where((l) => l.isArchived == state.showArchived)
+            .toList();
+        final nextActive =
+            state.activeListId != null &&
+                visible.any((l) => l.id == state.activeListId)
+            ? state.activeListId
+            : (visible.isNotEmpty ? visible.first.id : null);
+        state = state.copyWith(
+          lists: nextLists,
+          activeListId: nextActive,
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     final updated = await ref
         .read(shoppingGatewayProvider)
         .updateShoppingList(
@@ -193,7 +264,6 @@ class ShoppingController extends Notifier<ShoppingState> {
           listId: list.id,
           isArchived: isArchived,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertShoppingList(_listToCompanion(householdId, updated));
     }
@@ -214,7 +284,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
-  /// Deletes a shopping list and its child items online and from SQLite cache.
+  /// Deletes a shopping list and its child items online or queues offline.
   Future<void> deleteList(ShoppingListModel list) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -223,10 +293,64 @@ class ShoppingController extends Notifier<ShoppingState> {
         .id;
     if (householdId == null) return;
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final isLocalOnly = list.id.startsWith('local-list-');
+      final childItemIds = state.items
+          .where((i) => i.listId == list.id)
+          .map((i) => i.id)
+          .toList();
+      var pendingCount = state.pendingSyncCount;
+      if (db != null) {
+        await db.deletePendingSyncOperationsForShoppingList(
+          householdId: householdId,
+          listId: list.id,
+          itemIds: childItemIds,
+        );
+        await db.deleteShoppingList(householdId: householdId, listId: list.id);
+      }
+      if (!isLocalOnly) {
+        pendingCount = await _enqueueShoppingSync(
+          db: db,
+          householdId: householdId,
+          entityType: 'shopping_list',
+          entityId: list.id,
+          operation: 'DELETE',
+          payload: const {},
+        );
+      } else if (db != null) {
+        pendingCount = (await db.getPendingSyncOperations(
+          householdId,
+          entityTypes: _syncEntityTypes,
+        )).length;
+      }
+      if (!_disposed) {
+        final nextLists = [
+          for (final l in state.lists)
+            if (l.id != list.id) l,
+        ];
+        final nextItems = [
+          for (final i in state.items)
+            if (i.listId != list.id) i,
+        ];
+        final visible = nextLists
+            .where((l) => l.isArchived == state.showArchived)
+            .toList();
+        state = state.copyWith(
+          lists: nextLists,
+          items: nextItems,
+          activeListId: visible.isNotEmpty ? visible.first.id : null,
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     await ref
         .read(shoppingGatewayProvider)
         .deleteShoppingList(householdId: householdId, listId: list.id);
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.deleteShoppingList(householdId: householdId, listId: list.id);
     }
@@ -399,7 +523,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
-  /// Updates an existing shopping item online and updates the SQLite cache.
+  /// Updates an existing shopping item online or queues offline.
   Future<void> updateItem(
     ShoppingItemModel item,
     CreateShoppingItemInput input,
@@ -422,6 +546,43 @@ class ShoppingController extends Notifier<ShoppingState> {
       quantity: input.quantity,
       category: input.category,
     );
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = item.copyWith(
+        itemName: normalized.itemName,
+        quantity: normalized.quantity,
+        category: normalized.category,
+        updatedAt: ref.read(clockProvider)(),
+      );
+      if (db != null) {
+        await db.upsertShoppingListItem(_itemToCompanion(householdId, updated));
+      }
+      final pendingCount = await _enqueueShoppingSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'shopping_list_item',
+        entityId: item.id,
+        operation: 'UPDATE',
+        payload: {
+          'item_name': normalized.itemName,
+          'quantity': normalized.quantity,
+          'category': normalized.category,
+        },
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          items: [
+            for (final i in state.items)
+              if (i.id == updated.id) updated else i,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     final updated = await ref
         .read(shoppingGatewayProvider)
         .updateShoppingItem(
@@ -429,7 +590,6 @@ class ShoppingController extends Notifier<ShoppingState> {
           itemId: item.id,
           input: normalized,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertShoppingListItem(_itemToCompanion(householdId, updated));
     }
@@ -443,7 +603,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
-  /// Deletes a shopping item online and removes it from the SQLite cache.
+  /// Deletes a shopping item online or queues offline.
   Future<void> deleteItem(ShoppingItemModel item) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -452,10 +612,53 @@ class ShoppingController extends Notifier<ShoppingState> {
         .id;
     if (householdId == null) return;
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final isLocalOnly = item.id.startsWith('local-item-');
+      var pendingCount = state.pendingSyncCount;
+      if (db != null) {
+        await db.deleteShoppingListItem(
+          householdId: householdId,
+          itemId: item.id,
+        );
+        await db.deletePendingSyncOperationsForEntity(
+          householdId: householdId,
+          entityType: 'shopping_list_item',
+          entityId: item.id,
+        );
+      }
+      if (!isLocalOnly) {
+        pendingCount = await _enqueueShoppingSync(
+          db: db,
+          householdId: householdId,
+          entityType: 'shopping_list_item',
+          entityId: item.id,
+          operation: 'DELETE',
+          payload: const {},
+        );
+      } else if (db != null) {
+        pendingCount = (await db.getPendingSyncOperations(
+          householdId,
+          entityTypes: _syncEntityTypes,
+        )).length;
+      }
+      if (!_disposed) {
+        state = state.copyWith(
+          items: [
+            for (final i in state.items)
+              if (i.id != item.id) i,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     await ref
         .read(shoppingGatewayProvider)
         .deleteShoppingItem(householdId: householdId, itemId: item.id);
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.deleteShoppingListItem(
         householdId: householdId,
