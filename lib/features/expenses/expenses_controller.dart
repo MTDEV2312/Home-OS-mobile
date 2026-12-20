@@ -1,0 +1,348 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
+
+const _spanishMonths = <String>[
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+/// State of household expenses, monthly budget summary, and sync status.
+class ExpensesState {
+  const ExpensesState({
+    this.expenses = const [],
+    this.budgets = const [],
+    this.categories = const [],
+    required this.selectedYear,
+    required this.selectedMonth,
+    required this.referenceDate,
+    this.isLoading = false,
+    this.isOffline = false,
+    this.pendingSyncCount = 0,
+  });
+
+  final List<ExpenseModel> expenses;
+  final List<ExpenseBudgetModel> budgets;
+  final List<ExpenseCategoryModel> categories;
+  final int selectedYear;
+  final int selectedMonth;
+  final DateTime referenceDate;
+  final bool isLoading;
+  final bool isOffline;
+  final int pendingSyncCount;
+
+  String get selectedPeriodKey =>
+      '$selectedYear-${selectedMonth.toString().padLeft(2, '0')}';
+
+  String get currentPeriodKey =>
+      '${referenceDate.year}-${referenceDate.month.toString().padLeft(2, '0')}';
+
+  bool get isCurrentMonth => selectedPeriodKey == currentPeriodKey;
+
+  String get selectedPeriodLabel =>
+      '${_spanishMonths[selectedMonth - 1]} $selectedYear';
+
+  List<ExpenseModel> get periodExpenses =>
+      expenses.where((e) => e.date.startsWith(selectedPeriodKey)).toList();
+
+  double get periodSpent =>
+      periodExpenses.fold<double>(0, (sum, e) => sum + e.amount);
+
+  double get periodBudget {
+    if (budgets.isEmpty) return 0;
+    for (final b in budgets) {
+      if (b.period == 'MONTHLY' &&
+          b.startDate.startsWith(selectedPeriodKey)) {
+        return b.amount;
+      }
+    }
+    for (final b in budgets) {
+      if (b.period == 'MONTHLY') return b.amount;
+    }
+    return 0;
+  }
+
+  double get periodAvailable {
+    if (periodBudget <= 0) return 0;
+    final diff = periodBudget - periodSpent;
+    return diff > 0 ? diff : 0;
+  }
+
+  int get daysInSelectedMonth =>
+      DateTime(selectedYear, selectedMonth + 1, 0).day;
+
+  int get periodDailyAverage =>
+      (periodSpent / daysInSelectedMonth).round();
+
+  int get budgetUsedPercent =>
+      periodBudget > 0 ? ((periodSpent / periodBudget) * 100).round() : 0;
+
+  double get budgetProgress =>
+      periodBudget > 0 ? (periodSpent / periodBudget).clamp(0.0, 1.0) : 0.0;
+
+  ExpensesState copyWith({
+    List<ExpenseModel>? expenses,
+    List<ExpenseBudgetModel>? budgets,
+    List<ExpenseCategoryModel>? categories,
+    int? selectedYear,
+    int? selectedMonth,
+    DateTime? referenceDate,
+    bool? isLoading,
+    bool? isOffline,
+    int? pendingSyncCount,
+  }) {
+    return ExpensesState(
+      expenses: expenses ?? this.expenses,
+      budgets: budgets ?? this.budgets,
+      categories: categories ?? this.categories,
+      selectedYear: selectedYear ?? this.selectedYear,
+      selectedMonth: selectedMonth ?? this.selectedMonth,
+      referenceDate: referenceDate ?? this.referenceDate,
+      isLoading: isLoading ?? this.isLoading,
+      isOffline: isOffline ?? this.isOffline,
+      pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
+    );
+  }
+}
+
+/// Loads and caches expenses, budgets, and categories for the active household.
+class ExpensesController extends Notifier<ExpensesState> {
+  bool _disposed = false;
+
+  static const _syncEntityTypes = ['expense'];
+
+  @override
+  ExpensesState build() {
+    final now = ref.watch(clockProvider)();
+    final householdId = ref.watch(
+      householdControllerProvider.select(
+        (s) => s.activeHousehold?.household.id,
+      ),
+    );
+    _disposed = false;
+
+    ref.onDispose(() {
+      _disposed = true;
+    });
+
+    if (householdId == null) {
+      return ExpensesState(
+        selectedYear: now.year,
+        selectedMonth: now.month,
+        referenceDate: now,
+      );
+    }
+
+    Future.microtask(() => _load(householdId));
+    return ExpensesState(
+      selectedYear: now.year,
+      selectedMonth: now.month,
+      referenceDate: now,
+      isLoading: true,
+    );
+  }
+
+  /// Navigates to the previous calendar month.
+  void previousMonth() {
+    var year = state.selectedYear;
+    var month = state.selectedMonth - 1;
+    if (month <= 0) {
+      month = 12;
+      year -= 1;
+    }
+    state = state.copyWith(selectedYear: year, selectedMonth: month);
+  }
+
+  /// Navigates to the next calendar month.
+  void nextMonth() {
+    var year = state.selectedYear;
+    var month = state.selectedMonth + 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    state = state.copyWith(selectedYear: year, selectedMonth: month);
+  }
+
+  /// Resets the selected period back to the current month.
+  void resetToCurrentMonth() {
+    final refDate = state.referenceDate;
+    state = state.copyWith(
+      selectedYear: refDate.year,
+      selectedMonth: refDate.month,
+    );
+  }
+
+  /// Reloads expenses, budgets, and categories for the active household.
+  Future<void> refresh() async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null || _disposed) return;
+    await _load(householdId);
+  }
+
+  Future<void> _load(String householdId) async {
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+    ExpensesData data;
+    var isOffline = !online;
+
+    if (online) {
+      try {
+        data = await ref
+            .read(expenseGatewayProvider)
+            .getExpensesData(householdId);
+        if (db != null) {
+          await _cacheData(db, householdId, data);
+        }
+        isOffline = false;
+      } catch (_) {
+        data = db != null
+            ? await _readCachedData(db, householdId)
+            : const ExpensesData();
+        isOffline = true;
+      }
+    } else {
+      data = db != null
+          ? await _readCachedData(db, householdId)
+          : const ExpensesData();
+    }
+
+    final pendingSyncCount = db != null
+        ? (await db.getPendingSyncOperations(
+            householdId,
+            entityTypes: _syncEntityTypes,
+          )).length
+        : 0;
+
+    if (!_disposed) {
+      state = state.copyWith(
+        expenses: data.expenses,
+        budgets: data.budgets,
+        categories: data.categories,
+        isLoading: false,
+        isOffline: isOffline,
+        pendingSyncCount: pendingSyncCount,
+      );
+    }
+  }
+
+  Future<void> _cacheData(
+    AppDatabase db,
+    String householdId,
+    ExpensesData data,
+  ) {
+    return db.replaceExpensesDataForHousehold(
+      householdId: householdId,
+      expenses: [
+        for (final e in data.expenses)
+          CachedExpensesCompanion.insert(
+            id: e.id,
+            householdId: householdId,
+            description: e.description,
+            amount: e.amount,
+            date: e.date,
+            payerId: Value(e.payerId),
+            categoryId: Value(e.categoryId),
+            categoryName: Value(e.categoryName),
+            createdAt: Value(e.createdAt),
+          ),
+      ],
+      budgets: [
+        for (final b in data.budgets)
+          CachedBudgetsCompanion.insert(
+            id: b.id,
+            householdId: householdId,
+            amount: b.amount,
+            period: b.period,
+            startDate: b.startDate,
+          ),
+      ],
+      categories: [
+        for (final c in data.categories)
+          CachedExpenseCategoriesCompanion.insert(
+            id: c.id,
+            householdId: householdId,
+            name: c.name,
+            icon: Value(c.icon),
+            color: Value(c.color),
+            createdAt: Value(c.createdAt),
+          ),
+      ],
+    );
+  }
+
+  Future<ExpensesData> _readCachedData(
+    AppDatabase db,
+    String householdId,
+  ) async {
+    final results = await Future.wait([
+      db.getExpensesForHousehold(householdId),
+      db.getBudgetsForHousehold(householdId),
+      db.getExpenseCategoriesForHousehold(householdId),
+    ]);
+    final cachedExpenses = results[0] as List<CachedExpense>;
+    final cachedBudgets = results[1] as List<CachedBudget>;
+    final cachedCategories = results[2] as List<CachedExpenseCategory>;
+
+    return ExpensesData(
+      expenses: [
+        for (final e in cachedExpenses)
+          ExpenseModel(
+            id: e.id,
+            householdId: e.householdId,
+            description: e.description,
+            amount: e.amount,
+            date: e.date,
+            payerId: e.payerId,
+            categoryId: e.categoryId,
+            categoryName: e.categoryName,
+            createdAt: e.createdAt,
+          ),
+      ],
+      budgets: [
+        for (final b in cachedBudgets)
+          ExpenseBudgetModel(
+            id: b.id,
+            householdId: b.householdId,
+            amount: b.amount,
+            period: b.period,
+            startDate: b.startDate,
+          ),
+      ],
+      categories: [
+        for (final c in cachedCategories)
+          ExpenseCategoryModel(
+            id: c.id,
+            householdId: c.householdId,
+            name: c.name,
+            icon: c.icon,
+            color: c.color,
+            createdAt: c.createdAt,
+          ),
+      ],
+    );
+  }
+}
+
+final expensesControllerProvider =
+    NotifierProvider<ExpensesController, ExpensesState>(ExpensesController.new);
