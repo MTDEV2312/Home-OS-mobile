@@ -176,6 +176,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 icon: const Icon(Icons.shopping_cart_outlined),
                                 label: const Text('Compras'),
                               ),
+                              OutlinedButton.icon(
+                                key: const Key('open_expenses_button'),
+                                onPressed: () => context.go('/expenses'),
+                                icon: const Icon(Icons.receipt_long_outlined),
+                                label: const Text('Gastos'),
+                              ),
                             ],
                           ),
                         ],

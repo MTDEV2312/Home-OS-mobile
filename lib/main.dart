@@ -9,6 +9,9 @@ import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/supabase_dashboard_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expenses_screen.dart';
+import 'package:home_os_mobile/features/expenses/supabase_expense_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
@@ -55,6 +58,9 @@ Future<void> main() async {
         ),
         shoppingGatewayProvider.overrideWithValue(
           SupabaseShoppingGateway(Supabase.instance.client),
+        ),
+        expenseGatewayProvider.overrideWithValue(
+          SupabaseExpenseGateway(Supabase.instance.client),
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
@@ -127,6 +133,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/shopping',
         builder: (context, state) => const ShoppingScreen(),
+      ),
+      GoRoute(
+        path: '/expenses',
+        builder: (context, state) => const ExpensesScreen(),
       ),
       GoRoute(
         path: '/',
