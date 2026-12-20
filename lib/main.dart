@@ -14,7 +14,9 @@ import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
 import 'package:home_os_mobile/features/households/supabase_household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:home_os_mobile/features/shopping/shopping_screen.dart';
+import 'package:home_os_mobile/features/shopping/supabase_shopping_gateway.dart';
 import 'package:home_os_mobile/features/tasks/supabase_task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_screen.dart';
@@ -50,6 +52,9 @@ Future<void> main() async {
         ),
         taskGatewayProvider.overrideWithValue(
           SupabaseTaskGateway(Supabase.instance.client),
+        ),
+        shoppingGatewayProvider.overrideWithValue(
+          SupabaseShoppingGateway(Supabase.instance.client),
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
