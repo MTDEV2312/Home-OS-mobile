@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -82,6 +84,7 @@ class ShoppingState {
 /// Loads, caches, and manages shopping lists and items for the active household.
 class ShoppingController extends Notifier<ShoppingState> {
   bool _disposed = false;
+  int _localIdSeq = 0;
 
   static const _syncEntityTypes = ['shopping_list', 'shopping_list_item'];
 
@@ -122,10 +125,44 @@ class ShoppingController extends Notifier<ShoppingState> {
       throw const ShoppingFailure('El nombre es requerido');
     }
 
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final now = ref.read(clockProvider)();
+      final localId =
+          'local-list-${now.microsecondsSinceEpoch}-${++_localIdSeq}';
+      final localList = ShoppingListModel(
+        id: localId,
+        householdId: householdId,
+        name: trimmed,
+        createdAt: now,
+        updatedAt: now,
+      );
+      if (db != null) {
+        await db.upsertShoppingList(_listToCompanion(householdId, localList));
+      }
+      final pendingCount = await _enqueueShoppingSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'shopping_list',
+        entityId: localId,
+        operation: 'CREATE',
+        payload: {'name': trimmed},
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          lists: [localList, ...state.lists],
+          activeListId: localId,
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     final created = await ref
         .read(shoppingGatewayProvider)
         .createShoppingList(householdId: householdId, name: trimmed);
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertShoppingList(_listToCompanion(householdId, created));
     }
@@ -137,7 +174,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
-  /// Adds an item to the active shopping list online and caches it in SQLite.
+  /// Adds an item to the active shopping list online or queues offline.
   Future<void> addItem(CreateShoppingItemInput input) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -159,6 +196,53 @@ class ShoppingController extends Notifier<ShoppingState> {
       quantity: input.quantity,
       category: input.category,
     );
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final now = ref.read(clockProvider)();
+      final localId =
+          'local-item-${now.microsecondsSinceEpoch}-${++_localIdSeq}';
+      final localItem = ShoppingItemModel(
+        id: localId,
+        listId: activeListId,
+        householdId: householdId,
+        addedBy: userId,
+        itemName: normalized.itemName,
+        quantity: normalized.quantity,
+        category: normalized.category,
+        isPurchased: false,
+        createdAt: now,
+        updatedAt: now,
+      );
+      if (db != null) {
+        await db.upsertShoppingListItem(
+          _itemToCompanion(householdId, localItem),
+        );
+      }
+      final pendingCount = await _enqueueShoppingSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'shopping_list_item',
+        entityId: localId,
+        operation: 'CREATE',
+        payload: {
+          'list_id': activeListId,
+          'added_by': userId,
+          'item_name': normalized.itemName,
+          'quantity': normalized.quantity,
+          'category': normalized.category,
+        },
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          items: [...state.items, localItem],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     final created = await ref
         .read(shoppingGatewayProvider)
         .addShoppingItem(
@@ -167,7 +251,6 @@ class ShoppingController extends Notifier<ShoppingState> {
           addedBy: userId,
           input: normalized,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertShoppingListItem(_itemToCompanion(householdId, created));
     }
@@ -176,7 +259,7 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
-  /// Toggles an item's purchased status online and updates the SQLite cache.
+  /// Toggles an item's purchased status online or queues offline.
   Future<void> toggleItemPurchased(ShoppingItemModel item) async {
     final householdId = ref
         .read(householdControllerProvider)
@@ -185,14 +268,45 @@ class ShoppingController extends Notifier<ShoppingState> {
         .id;
     if (householdId == null) return;
 
+    final nextPurchased = !item.isPurchased;
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = item.copyWith(
+        isPurchased: nextPurchased,
+        updatedAt: ref.read(clockProvider)(),
+      );
+      if (db != null) {
+        await db.upsertShoppingListItem(_itemToCompanion(householdId, updated));
+      }
+      final pendingCount = await _enqueueShoppingSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'shopping_list_item',
+        entityId: item.id,
+        operation: 'TOGGLE_PURCHASED',
+        payload: {'is_purchased': nextPurchased},
+      );
+      if (!_disposed) {
+        state = state.copyWith(
+          items: [
+            for (final i in state.items)
+              if (i.id == updated.id) updated else i,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      return;
+    }
+
     final updated = await ref
         .read(shoppingGatewayProvider)
         .updateItemPurchased(
           householdId: householdId,
           itemId: item.id,
-          isPurchased: !item.isPurchased,
+          isPurchased: nextPurchased,
         );
-    final db = ref.read(appDatabaseProvider);
     if (db != null) {
       await db.upsertShoppingListItem(_itemToCompanion(householdId, updated));
     }
@@ -204,6 +318,32 @@ class ShoppingController extends Notifier<ShoppingState> {
         ],
       );
     }
+  }
+
+  Future<int> _enqueueShoppingSync({
+    required AppDatabase? db,
+    required String householdId,
+    required String entityType,
+    required String entityId,
+    required String operation,
+    required Map<String, Object?> payload,
+  }) async {
+    if (db == null) {
+      return state.pendingSyncCount + 1;
+    }
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: householdId,
+        entityType: entityType,
+        entityId: entityId,
+        operation: operation,
+        payload: jsonEncode(payload),
+      ),
+    );
+    return (await db.getPendingSyncOperations(
+      householdId,
+      entityTypes: _syncEntityTypes,
+    )).length;
   }
 
   /// Reloads shopping lists and items for the active household.
