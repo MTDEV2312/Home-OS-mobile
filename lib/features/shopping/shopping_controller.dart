@@ -842,6 +842,61 @@ class ShoppingController extends Notifier<ShoppingState> {
               toEntityId: created.id,
             );
             await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'shopping_list' &&
+              op.operation == 'UPDATE') {
+            final updated = await ref
+                .read(shoppingGatewayProvider)
+                .updateShoppingList(
+                  householdId: householdId,
+                  listId: op.entityId,
+                  name: payload['name'] as String?,
+                  isArchived: payload['is_archived'] as bool?,
+                );
+            await db.upsertShoppingList(_listToCompanion(householdId, updated));
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'shopping_list' &&
+              op.operation == 'DELETE') {
+            await ref
+                .read(shoppingGatewayProvider)
+                .deleteShoppingList(
+                  householdId: householdId,
+                  listId: op.entityId,
+                );
+            await db.deleteShoppingList(
+              householdId: householdId,
+              listId: op.entityId,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'shopping_list_item' &&
+              op.operation == 'UPDATE') {
+            final updated = await ref
+                .read(shoppingGatewayProvider)
+                .updateShoppingItem(
+                  householdId: householdId,
+                  itemId: op.entityId,
+                  input: CreateShoppingItemInput(
+                    itemName: (payload['item_name'] ?? '') as String,
+                    quantity: payload['quantity'] as String?,
+                    category: payload['category'] as String?,
+                  ),
+                );
+            await db.upsertShoppingListItem(
+              _itemToCompanion(householdId, updated),
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'shopping_list_item' &&
+              op.operation == 'DELETE') {
+            await ref
+                .read(shoppingGatewayProvider)
+                .deleteShoppingItem(
+                  householdId: householdId,
+                  itemId: op.entityId,
+                );
+            await db.deleteShoppingListItem(
+              householdId: householdId,
+              itemId: op.entityId,
+            );
+            await db.deletePendingSyncOperation(op.id);
           } else if (op.entityType == 'shopping_list_item' &&
               op.operation == 'TOGGLE_PURCHASED') {
             final isPurchased = (payload['is_purchased'] as bool?) ?? false;
