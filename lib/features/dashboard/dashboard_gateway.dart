@@ -53,6 +53,8 @@ class DashboardExpense {
     required this.description,
     required this.amount,
     required this.date,
+    this.payerId,
+    this.categoryId,
     this.categoryName,
     this.createdAt,
   });
@@ -62,6 +64,8 @@ class DashboardExpense {
   final String description;
   final double amount;
   final String date;
+  final String? payerId;
+  final String? categoryId;
   final String? categoryName;
   final DateTime? createdAt;
 }

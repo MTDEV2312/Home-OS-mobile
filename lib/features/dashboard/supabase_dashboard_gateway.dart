@@ -74,6 +74,8 @@ class SupabaseDashboardGateway implements DashboardGateway {
       description: (map['description'] ?? '') as String,
       amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
       date: (map['date'] ?? createdAtRaw ?? '') as String,
+      payerId: map['payer_id'] as String?,
+      categoryId: map['category_id'] as String?,
       categoryName: categoryName,
       createdAt: createdAtRaw != null ? DateTime.tryParse(createdAtRaw) : null,
     );
