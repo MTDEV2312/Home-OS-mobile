@@ -16,6 +16,7 @@ class ShoppingState {
     this.lists = const [],
     this.items = const [],
     this.activeListId,
+    this.showArchived = false,
     this.isLoading = false,
     this.isOffline = false,
     this.pendingSyncCount = 0,
@@ -24,12 +25,13 @@ class ShoppingState {
   final List<ShoppingListModel> lists;
   final List<ShoppingItemModel> items;
   final String? activeListId;
+  final bool showArchived;
   final bool isLoading;
   final bool isOffline;
   final int pendingSyncCount;
 
   List<ShoppingListModel> get visibleLists =>
-      lists.where((l) => !l.isArchived).toList();
+      lists.where((l) => l.isArchived == showArchived).toList();
 
   ShoppingListModel? get activeList {
     final available = visibleLists;
@@ -65,6 +67,7 @@ class ShoppingState {
     List<ShoppingListModel>? lists,
     List<ShoppingItemModel>? items,
     Object? activeListId = _unset,
+    bool? showArchived,
     bool? isLoading,
     bool? isOffline,
     int? pendingSyncCount,
@@ -75,6 +78,7 @@ class ShoppingState {
       activeListId: identical(activeListId, _unset)
           ? this.activeListId
           : activeListId as String?,
+      showArchived: showArchived ?? this.showArchived,
       isLoading: isLoading ?? this.isLoading,
       isOffline: isOffline ?? this.isOffline,
       pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
@@ -126,6 +130,124 @@ class ShoppingController extends Notifier<ShoppingState> {
 
   void selectList(String listId) {
     state = state.copyWith(activeListId: listId);
+  }
+
+  /// Switches between active and archived shopping lists.
+  void setShowArchived(bool value) {
+    final matching = state.lists.where((l) => l.isArchived == value).toList();
+    state = state.copyWith(
+      showArchived: value,
+      activeListId: matching.isNotEmpty ? matching.first.id : null,
+    );
+  }
+
+  /// Renames a shopping list online and updates the local SQLite cache.
+  Future<void> renameList(ShoppingListModel list, String newName) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const ShoppingFailure('No hay un hogar activo');
+    }
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) {
+      throw const ShoppingFailure('El nombre es requerido');
+    }
+
+    final updated = await ref
+        .read(shoppingGatewayProvider)
+        .updateShoppingList(
+          householdId: householdId,
+          listId: list.id,
+          name: trimmed,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertShoppingList(_listToCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        lists: [
+          for (final l in state.lists)
+            if (l.id == updated.id) updated else l,
+        ],
+      );
+    }
+  }
+
+  /// Archives or restores a shopping list online and updates SQLite cache.
+  Future<void> setListArchived(ShoppingListModel list, bool isArchived) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    final updated = await ref
+        .read(shoppingGatewayProvider)
+        .updateShoppingList(
+          householdId: householdId,
+          listId: list.id,
+          isArchived: isArchived,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertShoppingList(_listToCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      final nextLists = [
+        for (final l in state.lists)
+          if (l.id == updated.id) updated else l,
+      ];
+      final visible = nextLists
+          .where((l) => l.isArchived == state.showArchived)
+          .toList();
+      final nextActive =
+          state.activeListId != null &&
+              visible.any((l) => l.id == state.activeListId)
+          ? state.activeListId
+          : (visible.isNotEmpty ? visible.first.id : null);
+      state = state.copyWith(lists: nextLists, activeListId: nextActive);
+    }
+  }
+
+  /// Deletes a shopping list and its child items online and from SQLite cache.
+  Future<void> deleteList(ShoppingListModel list) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    await ref
+        .read(shoppingGatewayProvider)
+        .deleteShoppingList(householdId: householdId, listId: list.id);
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.deleteShoppingList(householdId: householdId, listId: list.id);
+    }
+    if (!_disposed) {
+      final nextLists = [
+        for (final l in state.lists)
+          if (l.id != list.id) l,
+      ];
+      final nextItems = [
+        for (final i in state.items)
+          if (i.listId != list.id) i,
+      ];
+      final visible = nextLists
+          .where((l) => l.isArchived == state.showArchived)
+          .toList();
+      state = state.copyWith(
+        lists: nextLists,
+        items: nextItems,
+        activeListId: visible.isNotEmpty ? visible.first.id : null,
+      );
+    }
   }
 
   /// Creates a shopping list online, caches it in SQLite, and selects it.
@@ -477,7 +599,9 @@ class ShoppingController extends Notifier<ShoppingState> {
               .read(shoppingGatewayProvider)
               .getShoppingData(householdId);
           await _cacheData(db, householdId, remote);
-          final visible = remote.lists.where((l) => !l.isArchived).toList();
+          final visible = remote.lists
+              .where((l) => l.isArchived == state.showArchived)
+              .toList();
           final nextActiveId =
               trackedActiveListId != null &&
                   visible.any((l) => l.id == trackedActiveListId)
@@ -570,7 +694,9 @@ class ShoppingController extends Notifier<ShoppingState> {
           )).length
         : 0;
 
-    final visible = data.lists.where((l) => !l.isArchived).toList();
+    final visible = data.lists
+        .where((l) => l.isArchived == state.showArchived)
+        .toList();
     final currentActive = state.activeListId;
     final nextActiveId =
         currentActive != null && visible.any((l) => l.id == currentActive)
