@@ -643,4 +643,197 @@ void main() {
     expect(hh2Ops.length, 1);
     expect(hh2Ops.single.entityId, 'local-list-1');
   });
+
+  test('persists expense details, categories, and local expense ID remapping isolated by household in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.replaceExpenseCategoriesForHousehold('hh-1', [
+      CachedExpenseCategoriesCompanion.insert(
+        id: 'cat-2',
+        householdId: 'hh-1',
+        name: 'Servicios',
+        icon: const Value('zap'),
+        color: const Value('#BBD9DC'),
+      ),
+      CachedExpenseCategoriesCompanion.insert(
+        id: 'cat-1',
+        householdId: 'hh-1',
+        name: 'Alimentación',
+        icon: const Value('utensils'),
+        color: const Value('#9D9652'),
+      ),
+    ]);
+    await db.replaceExpenseCategoriesForHousehold('hh-2', [
+      CachedExpenseCategoriesCompanion.insert(
+        id: 'cat-hh2',
+        householdId: 'hh-2',
+        name: 'Vivienda',
+      ),
+    ]);
+
+    final hh1Cats = await db.getExpenseCategoriesForHousehold('hh-1');
+    final hh2Cats = await db.getExpenseCategoriesForHousehold('hh-2');
+    expect(hh1Cats.map((c) => c.name), ['Alimentación', 'Servicios']);
+    expect(hh1Cats.first.color, '#9D9652');
+    expect(hh2Cats.map((c) => c.name), ['Vivienda']);
+
+    await db.upsertExpense(
+      CachedExpensesCompanion.insert(
+        id: 'local-exp-1',
+        householdId: 'hh-1',
+        description: 'Supermercado',
+        amount: 120.5,
+        date: '2026-12-18T12:00:00.000Z',
+        payerId: const Value('user-1'),
+        categoryId: const Value('cat-1'),
+        categoryName: const Value('Alimentación'),
+      ),
+    );
+    await db.upsertExpense(
+      CachedExpensesCompanion.insert(
+        id: 'exp-hh2',
+        householdId: 'hh-2',
+        description: 'Otro hogar',
+        amount: 50.0,
+        date: '2026-12-19T12:00:00.000Z',
+      ),
+    );
+
+    final firstOpId = await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'expense',
+        entityId: 'local-exp-1',
+        operation: 'CREATE',
+        payload: '{"description":"Supermercado","amount":120.5}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'expense',
+        entityId: 'local-exp-1',
+        operation: 'UPDATE',
+        payload: '{"description":"Super semanal"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'expense',
+        entityId: 'exp-hh2',
+        operation: 'CREATE',
+        payload: '{"description":"Otro hogar"}',
+      ),
+    );
+
+    final hh1Before = await db.getExpensesForHousehold('hh-1');
+    expect(hh1Before.length, 1);
+    expect(hh1Before.first.payerId, 'user-1');
+    expect(hh1Before.first.categoryId, 'cat-1');
+    expect(hh1Before.first.categoryName, 'Alimentación');
+    expect((await db.getExpensesForHousehold('hh-2')).map((e) => e.id), [
+      'exp-hh2',
+    ]);
+
+    await db.replaceExpenseId(
+      localId: 'local-exp-1',
+      syncedExpense: CachedExpensesCompanion.insert(
+        id: 'srv-exp-1',
+        householdId: 'hh-1',
+        description: 'Supermercado',
+        amount: 120.5,
+        date: '2026-12-18T12:00:00.000Z',
+        payerId: const Value('user-1'),
+        categoryId: const Value('cat-1'),
+        categoryName: const Value('Alimentación'),
+      ),
+    );
+    await db.remapPendingSyncEntityId(
+      householdId: 'hh-1',
+      entityType: 'expense',
+      fromEntityId: 'local-exp-1',
+      toEntityId: 'srv-exp-1',
+    );
+    await db.deletePendingSyncOperation(firstOpId);
+
+    expect((await db.getExpensesForHousehold('hh-1')).map((e) => e.id), [
+      'srv-exp-1',
+    ]);
+    final remainingHh1 = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'expense',
+    );
+    expect(remainingHh1.length, 1);
+    expect(remainingHh1.first.entityId, 'srv-exp-1');
+    expect(remainingHh1.first.operation, 'UPDATE');
+    expect((await db.getExpensesForHousehold('hh-2')).map((e) => e.id), [
+      'exp-hh2',
+    ]);
+    expect(
+      (await db.getPendingSyncOperations('hh-2', entityType: 'expense')).length,
+      1,
+    );
+
+    final expOlder = CachedExpensesCompanion.insert(
+      id: 'exp-older',
+      householdId: 'hh-1',
+      description: 'Luz',
+      amount: 40.0,
+      date: '2026-12-05T12:00:00.000Z',
+      payerId: const Value('user-1'),
+      categoryId: const Value('cat-2'),
+      categoryName: const Value('Servicios'),
+    );
+    final expNewer = CachedExpensesCompanion.insert(
+      id: 'exp-newer',
+      householdId: 'hh-1',
+      description: 'Mercado',
+      amount: 95.0,
+      date: '2026-12-20T12:00:00.000Z',
+      payerId: const Value('user-2'),
+      categoryId: const Value('cat-1'),
+      categoryName: const Value('Alimentación'),
+    );
+    final bud1 = CachedBudgetsCompanion.insert(
+      id: 'bud-1',
+      householdId: 'hh-1',
+      amount: 600.0,
+      period: 'MONTHLY',
+      startDate: '2026-12-01',
+    );
+    final cat1 = CachedExpenseCategoriesCompanion.insert(
+      id: 'cat-1',
+      householdId: 'hh-1',
+      name: 'Alimentación',
+      color: const Value('#9D9652'),
+    );
+
+    await db.replaceExpensesDataForHousehold(
+      householdId: 'hh-1',
+      expenses: [expOlder, expNewer],
+      budgets: [bud1],
+      categories: [cat1],
+    );
+
+    expect((await db.getExpensesForHousehold('hh-1')).map((e) => e.id), [
+      'exp-newer',
+      'exp-older',
+    ]);
+    expect((await db.getBudgetsForHousehold('hh-1')).map((b) => b.id), [
+      'bud-1',
+    ]);
+    expect(
+      (await db.getExpenseCategoriesForHousehold('hh-1')).map((c) => c.id),
+      ['cat-1'],
+    );
+    expect((await db.getExpensesForHousehold('hh-2')).map((e) => e.id), [
+      'exp-hh2',
+    ]);
+    expect(
+      (await db.getExpenseCategoriesForHousehold('hh-2')).map((c) => c.id),
+      ['cat-hh2'],
+    );
+  });
 }
