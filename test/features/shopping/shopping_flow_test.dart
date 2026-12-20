@@ -130,6 +130,8 @@ class FakeShoppingGateway implements ShoppingGateway {
   int updateListCalls = 0;
   int deleteListCalls = 0;
   int addItemCalls = 0;
+  int updateItemCalls = 0;
+  int deleteItemCalls = 0;
   int toggleCalls = 0;
 
   @override
@@ -223,6 +225,36 @@ class FakeShoppingGateway implements ShoppingGateway {
     final updated = list[index].copyWith(isPurchased: isPurchased);
     list[index] = updated;
     return updated;
+  }
+
+  @override
+  Future<ShoppingItemModel> updateShoppingItem({
+    required String householdId,
+    required String itemId,
+    required CreateShoppingItemInput input,
+  }) async {
+    updateItemCalls++;
+    final list = _itemsByHousehold[householdId] ?? [];
+    final index = list.indexWhere((i) => i.id == itemId);
+    if (index == -1) {
+      throw const ShoppingFailure('Ítem no encontrado');
+    }
+    final updated = list[index].copyWith(
+      itemName: input.itemName,
+      quantity: input.quantity,
+      category: input.category,
+    );
+    list[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> deleteShoppingItem({
+    required String householdId,
+    required String itemId,
+  }) async {
+    deleteItemCalls++;
+    _itemsByHousehold[householdId]?.removeWhere((i) => i.id == itemId);
   }
 
   void removeItemExternally(String householdId, String itemId) {
@@ -1232,6 +1264,157 @@ void main() {
         ['list-2'],
       );
       expect(await db.getShoppingItemsForHousehold('hh-1'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'edits and deletes shopping items online updating list progress and cache',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway(
+        listsByHousehold: const {
+          'hh-1': [
+            ShoppingListModel(
+              id: 'list-1',
+              householdId: 'hh-1',
+              name: 'Super',
+            ),
+          ],
+        },
+        itemsByHousehold: const {
+          'hh-1': [
+            ShoppingItemModel(
+              id: 'item-1',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Leche',
+              quantity: '1 litros',
+              category: 'Supermercado',
+              isPurchased: true,
+            ),
+            ShoppingItemModel(
+              id: 'item-2',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Pan',
+              quantity: '1 unidades',
+              category: 'Supermercado',
+              isPurchased: false,
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Super (1/2)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('1/2 comprados'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('shopping_item_edit_item-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Pan integral',
+      );
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_qty_field')),
+        '2',
+      );
+      await tester.tap(find.byKey(const Key('shopping_item_unit_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('paquetes').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('shopping_item_category_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Otros').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.updateItemCalls, 1);
+      expect(find.text('Pan integral'), findsOneWidget);
+      expect(find.text('2 paquetes'), findsOneWidget);
+      expect(find.text('Otros'), findsOneWidget);
+      expect(find.text('Pan'), findsNothing);
+
+      final editedRow = (await db.getShoppingItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.id == 'item-2');
+      expect(editedRow.itemName, 'Pan integral');
+      expect(editedRow.quantity, '2 paquetes');
+      expect(editedRow.category, 'Otros');
+
+      await tester.tap(find.byKey(const Key('shopping_item_delete_item-1')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.deleteItemCalls, 1);
+      expect(find.text('Leche'), findsNothing);
+      expect(find.text('Super (0/1)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('0/1 comprados'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        (await db.getShoppingItemsForHousehold('hh-1'))
+            .map((i) => i.id)
+            .toList(),
+        ['item-2'],
+      );
     },
   );
 }
