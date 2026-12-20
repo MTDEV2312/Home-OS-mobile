@@ -59,7 +59,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       floatingActionButton: FloatingActionButton(
         key: const Key('new_expense_button'),
         tooltip: 'Nuevo gasto',
-        onPressed: () => _showCreateExpenseDialog(context, state),
+        onPressed: () => _showExpenseDialog(context, state),
         child: const Icon(Icons.add),
       ),
       body: SafeArea(
@@ -69,7 +69,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 onRefresh: () => controller.refresh(),
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
                   children: [
                     if (state.isOffline) ...[
                       Container(
@@ -180,18 +180,35 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                                 ),
                               ],
                             ),
-                            if (!state.isCurrentMonth)
-                              Align(
-                                alignment: Alignment.center,
-                                child: TextButton.icon(
-                                  key: const Key(
-                                    'expenses_current_month_button',
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4, bottom: 4),
+                              child: Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  if (!state.isCurrentMonth)
+                                    TextButton.icon(
+                                      key: const Key(
+                                        'expenses_current_month_button',
+                                      ),
+                                      onPressed: controller.resetToCurrentMonth,
+                                      icon: const Icon(Icons.today, size: 16),
+                                      label: const Text('Volver a mes actual'),
+                                    ),
+                                  OutlinedButton.icon(
+                                    key: const Key('edit_budget_button'),
+                                    onPressed: () =>
+                                        _showBudgetDialog(context, state),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Editar presupuesto'),
                                   ),
-                                  onPressed: controller.resetToCurrentMonth,
-                                  icon: const Icon(Icons.today, size: 16),
-                                  label: const Text('Volver a mes actual'),
-                                ),
+                                ],
                               ),
+                            ),
                           ],
                         ),
                       ),
@@ -364,6 +381,30 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                                IconButton(
+                                  key: Key('expense_edit_${expense.id}'),
+                                  tooltip: 'Editar gasto',
+                                  onPressed: () => _showExpenseDialog(
+                                    context,
+                                    state,
+                                    initialExpense: expense,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                ),
+                                IconButton(
+                                  key: Key('expense_delete_${expense.id}'),
+                                  tooltip: 'Eliminar gasto',
+                                  onPressed: () =>
+                                      _confirmDeleteExpense(context, expense),
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: colors.error,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -377,10 +418,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     );
   }
 
-  Future<void> _showCreateExpenseDialog(
+  Future<void> _showExpenseDialog(
     BuildContext context,
-    ExpensesState state,
-  ) {
+    ExpensesState state, {
+    ExpenseModel? initialExpense,
+  }) {
     final currentUser = ref.read(currentAuthUserProvider);
     final members = ref.read(membersControllerProvider).members;
     final now = ref.read(clockProvider)();
@@ -391,10 +433,57 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         currentUser: currentUser,
         members: members,
         initialDate: now,
-        onSave: (input) =>
-            ref.read(expensesControllerProvider.notifier).createExpense(input),
+        initialExpense: initialExpense,
+        onSave: (input) => initialExpense == null
+            ? ref.read(expensesControllerProvider.notifier).createExpense(input)
+            : ref
+                  .read(expensesControllerProvider.notifier)
+                  .updateExpense(initialExpense, input),
       ),
     );
+  }
+
+  Future<void> _showBudgetDialog(BuildContext context, ExpensesState state) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _BudgetFormDialog(
+        periodLabel: state.selectedPeriodLabel,
+        initialAmount: state.periodBudget,
+        onSave: (amount) => ref
+            .read(expensesControllerProvider.notifier)
+            .setMonthlyBudget(amount),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteExpense(
+    BuildContext context,
+    ExpenseModel expense,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar gasto'),
+        content: Text(
+          '¿Deseas eliminar "${expense.description}"? Esta acción no se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel_delete_expense_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('confirm_delete_expense_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      await ref.read(expensesControllerProvider.notifier).deleteExpense(expense);
+    }
   }
 
   static String _formatAmount(double amount) {
@@ -468,6 +557,7 @@ class _ExpenseFormDialog extends StatefulWidget {
     required this.currentUser,
     required this.members,
     required this.initialDate,
+    this.initialExpense,
     required this.onSave,
   });
 
@@ -475,6 +565,7 @@ class _ExpenseFormDialog extends StatefulWidget {
   final AuthUser? currentUser;
   final List<HouseholdMemberDetails> members;
   final DateTime initialDate;
+  final ExpenseModel? initialExpense;
   final Future<void> Function(CreateExpenseInput input) onSave;
 
   @override
@@ -483,8 +574,8 @@ class _ExpenseFormDialog extends StatefulWidget {
 
 class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _amountController = TextEditingController();
-  final _descriptionController = TextEditingController();
+  late final TextEditingController _amountController;
+  late final TextEditingController _descriptionController;
   late final TextEditingController _dateController;
   late String _selectedCategoryValue;
   late String _selectedPayerId;
@@ -494,17 +585,59 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
   @override
   void initState() {
     super.initState();
-    final d = widget.initialDate;
-    _dateController = TextEditingController(
-      text:
-          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+    final initial = widget.initialExpense;
+    _amountController = TextEditingController(
+      text: initial == null
+          ? ''
+          : (initial.amount == initial.amount.roundToDouble()
+                ? initial.amount.toInt().toString()
+                : initial.amount.toString()),
     );
-    _selectedCategoryValue = widget.categories.isNotEmpty
-        ? widget.categories.first.id
-        : defaultExpenseCategories.first;
-    _selectedPayerId =
-        widget.currentUser?.id ??
-        (widget.members.isNotEmpty ? widget.members.first.userId : '');
+    _descriptionController = TextEditingController(
+      text: initial?.description ?? '',
+    );
+    final d = widget.initialDate;
+    final defaultDate =
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    _dateController = TextEditingController(
+      text: initial != null && initial.date.isNotEmpty
+          ? initial.date.split('T').first
+          : defaultDate,
+    );
+
+    if (widget.categories.isNotEmpty) {
+      String? matchedId;
+      if (initial != null) {
+        for (final c in widget.categories) {
+          if (c.id == initial.categoryId ||
+              (initial.categoryName != null &&
+                  c.name == initial.categoryName)) {
+            matchedId = c.id;
+            break;
+          }
+        }
+      }
+      _selectedCategoryValue = matchedId ?? widget.categories.first.id;
+    } else {
+      final matchedName =
+          initial?.categoryName != null &&
+              defaultExpenseCategories.contains(initial!.categoryName)
+          ? initial.categoryName!
+          : defaultExpenseCategories.first;
+      _selectedCategoryValue = matchedName;
+    }
+
+    final validPayerIds = <String>{
+      if (widget.currentUser != null) widget.currentUser!.id,
+      for (final m in widget.members) m.userId,
+    };
+    if (initial?.payerId != null && validPayerIds.contains(initial!.payerId)) {
+      _selectedPayerId = initial.payerId!;
+    } else {
+      _selectedPayerId =
+          widget.currentUser?.id ??
+          (widget.members.isNotEmpty ? widget.members.first.userId : '');
+    }
   }
 
   @override
@@ -602,7 +735,9 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
     ];
 
     return AlertDialog(
-      title: const Text('Registrar gasto'),
+      title: Text(
+        widget.initialExpense == null ? 'Registrar gasto' : 'Editar gasto',
+      ),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -721,7 +856,136 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
         FilledButton(
           key: const Key('save_expense_button'),
           onPressed: _isSaving ? null : _submit,
-          child: const Text('Guardar gasto'),
+          child: Text(
+            widget.initialExpense == null
+                ? 'Guardar gasto'
+                : 'Guardar cambios',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BudgetFormDialog extends StatefulWidget {
+  const _BudgetFormDialog({
+    required this.periodLabel,
+    required this.initialAmount,
+    required this.onSave,
+  });
+
+  final String periodLabel;
+  final double initialAmount;
+  final Future<void> Function(double amount) onSave;
+
+  @override
+  State<_BudgetFormDialog> createState() => _BudgetFormDialogState();
+}
+
+class _BudgetFormDialogState extends State<_BudgetFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _amountController;
+  bool _isSaving = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController = TextEditingController(
+      text: widget.initialAmount > 0
+          ? (widget.initialAmount == widget.initialAmount.roundToDouble()
+                ? widget.initialAmount.toInt().toString()
+                : widget.initialAmount.toString())
+          : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final parsed =
+        double.tryParse(_amountController.text.trim().replaceAll(',', '.')) ??
+        0;
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.onSave(parsed);
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } on ExpenseFailure catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _errorMessage = error.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _errorMessage = 'No se pudo guardar el presupuesto.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Presupuesto de ${widget.periodLabel}'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              key: const Key('budget_amount_field'),
+              controller: _amountController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Monto mensual asignado',
+                prefixText: '\$ ',
+              ),
+              validator: (value) {
+                final parsed = double.tryParse(
+                  (value ?? '').trim().replaceAll(',', '.'),
+                );
+                if (parsed == null || parsed <= 0) {
+                  return 'Ingresa un presupuesto válido';
+                }
+                return null;
+              },
+            ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _errorMessage!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('save_budget_button'),
+          onPressed: _isSaving ? null : _submit,
+          child: const Text('Asignar'),
         ),
       ],
     );
