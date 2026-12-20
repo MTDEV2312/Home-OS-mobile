@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
@@ -188,6 +189,48 @@ class ExpensesController extends Notifier<ExpensesState> {
     );
   }
 
+  /// Creates a new expense online, updates cache, and refreshes dashboard.
+  Future<void> createExpense(CreateExpenseInput input) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const ExpenseFailure('No hay un hogar activo');
+    }
+    if (input.amount <= 0) {
+      throw const ExpenseFailure('Ingresa un monto válido');
+    }
+    final trimmedDescription = input.description.trim();
+    if (trimmedDescription.isEmpty) {
+      throw const ExpenseFailure('La descripción es requerida');
+    }
+
+    final normalized = CreateExpenseInput(
+      amount: input.amount,
+      description: trimmedDescription,
+      date: input.date,
+      payerId: input.payerId,
+      categoryId: input.categoryId,
+      categoryName: input.categoryName,
+    );
+
+    final created = await ref
+        .read(expenseGatewayProvider)
+        .createExpense(householdId: householdId, input: normalized);
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertExpense(_expenseToCompanion(householdId, created));
+    }
+    if (!_disposed) {
+      final nextExpenses = [...state.expenses, created]
+        ..sort((a, b) => b.date.compareTo(a.date));
+      state = state.copyWith(expenses: nextExpenses);
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
   /// Reloads expenses, budgets, and categories for the active household.
   Future<void> refresh() async {
     final householdId = ref
@@ -246,6 +289,23 @@ class ExpensesController extends Notifier<ExpensesState> {
     }
   }
 
+  CachedExpensesCompanion _expenseToCompanion(
+    String householdId,
+    ExpenseModel e,
+  ) {
+    return CachedExpensesCompanion.insert(
+      id: e.id,
+      householdId: householdId,
+      description: e.description,
+      amount: e.amount,
+      date: e.date,
+      payerId: Value(e.payerId),
+      categoryId: Value(e.categoryId),
+      categoryName: Value(e.categoryName),
+      createdAt: Value(e.createdAt),
+    );
+  }
+
   Future<void> _cacheData(
     AppDatabase db,
     String householdId,
@@ -254,18 +314,7 @@ class ExpensesController extends Notifier<ExpensesState> {
     return db.replaceExpensesDataForHousehold(
       householdId: householdId,
       expenses: [
-        for (final e in data.expenses)
-          CachedExpensesCompanion.insert(
-            id: e.id,
-            householdId: householdId,
-            description: e.description,
-            amount: e.amount,
-            date: e.date,
-            payerId: Value(e.payerId),
-            categoryId: Value(e.categoryId),
-            categoryName: Value(e.categoryName),
-            createdAt: Value(e.createdAt),
-          ),
+        for (final e in data.expenses) _expenseToCompanion(householdId, e),
       ],
       budgets: [
         for (final b in data.budgets)
