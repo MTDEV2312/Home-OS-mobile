@@ -125,6 +125,7 @@ class ExpensesState {
 /// Loads and caches expenses, budgets, and categories for the active household.
 class ExpensesController extends Notifier<ExpensesState> {
   bool _disposed = false;
+  bool _isSyncing = false;
   int _localIdSeq = 0;
 
   static const _syncEntityTypes = ['expense'];
@@ -139,8 +140,21 @@ class ExpensesController extends Notifier<ExpensesState> {
     );
     _disposed = false;
 
+    StreamSubscription<bool>? connectivitySub;
+    if (householdId != null) {
+      connectivitySub = ref
+          .read(connectivityMonitorProvider)
+          .onStatusChange
+          .listen((online) {
+            if (online && !_disposed) {
+              unawaited(syncPendingOperations(householdId));
+            }
+          });
+    }
+
     ref.onDispose(() {
       _disposed = true;
+      connectivitySub?.cancel();
     });
 
     if (householdId == null) {
@@ -315,9 +329,131 @@ class ExpensesController extends Notifier<ExpensesState> {
     await _load(householdId);
   }
 
+  /// Flushes queued offline expense mutations in FIFO order when back online.
+  Future<void> syncPendingOperations(String householdId) async {
+    if (_isSyncing || _disposed) return;
+    _isSyncing = true;
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final online = await ref.read(connectivityMonitorProvider).isOnline();
+      if (db == null || !online || _disposed) return;
+
+      while (!_disposed) {
+        final ops = await db.getPendingSyncOperations(
+          householdId,
+          entityTypes: _syncEntityTypes,
+        );
+        if (ops.isEmpty) break;
+        final op = ops.first;
+
+        try {
+          final payload = Map<String, dynamic>.from(
+            jsonDecode(op.payload) as Map,
+          );
+          if (op.entityType == 'expense' && op.operation == 'CREATE') {
+            final payerId =
+                (payload['payer_id'] as String?) ??
+                ref.read(currentAuthUserProvider)?.id;
+            if (payerId == null) break;
+            final created = await ref
+                .read(expenseGatewayProvider)
+                .createExpense(
+                  householdId: householdId,
+                  input: CreateExpenseInput(
+                    amount: (payload['amount'] as num).toDouble(),
+                    description: (payload['description'] ?? '') as String,
+                    date: (payload['date'] ?? '') as String,
+                    payerId: payerId,
+                    categoryId: payload['category_id'] as String?,
+                    categoryName: payload['category_name'] as String?,
+                  ),
+                );
+            await db.replaceExpenseId(
+              localId: op.entityId,
+              syncedExpense: _expenseToCompanion(householdId, created),
+            );
+            await db.remapPendingSyncEntityId(
+              householdId: householdId,
+              entityType: 'expense',
+              fromEntityId: op.entityId,
+              toEntityId: created.id,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+
+      final remaining = (await db.getPendingSyncOperations(
+        householdId,
+        entityTypes: _syncEntityTypes,
+      )).length;
+
+      if (remaining == 0) {
+        try {
+          final remote = await ref
+              .read(expenseGatewayProvider)
+              .getExpensesData(householdId);
+          await _cacheData(db, householdId, remote);
+          if (!_disposed) {
+            state = state.copyWith(
+              expenses: remote.expenses,
+              budgets: remote.budgets,
+              categories: remote.categories,
+              isLoading: false,
+              isOffline: false,
+              pendingSyncCount: 0,
+            );
+          }
+          await ref.read(dashboardControllerProvider.notifier).refresh();
+        } catch (_) {
+          final cached = await _readCachedData(db, householdId);
+          if (!_disposed) {
+            state = state.copyWith(
+              expenses: cached.expenses,
+              budgets: cached.budgets,
+              categories: cached.categories,
+              isLoading: false,
+              isOffline: true,
+              pendingSyncCount: 0,
+            );
+          }
+        }
+      } else {
+        final cached = await _readCachedData(db, householdId);
+        if (!_disposed) {
+          state = state.copyWith(
+            expenses: cached.expenses,
+            budgets: cached.budgets,
+            categories: cached.categories,
+            isLoading: false,
+            isOffline: true,
+            pendingSyncCount: remaining,
+          );
+        }
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
   Future<void> _load(String householdId) async {
     final db = ref.read(appDatabaseProvider);
     final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+    if (online && db != null) {
+      final pending = await db.getPendingSyncOperations(
+        householdId,
+        entityTypes: _syncEntityTypes,
+      );
+      if (pending.isNotEmpty) {
+        await syncPendingOperations(householdId);
+        return;
+      }
+    }
 
     ExpensesData data;
     var isOffline = !online;
