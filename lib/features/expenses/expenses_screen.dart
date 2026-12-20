@@ -1,6 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expenses_controller.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/features/members/members_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Screen displaying monthly expenses and budget summary for the active household.
@@ -27,6 +33,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(expensesControllerProvider);
+    ref.watch(membersControllerProvider);
     final controller = ref.read(expensesControllerProvider.notifier);
     final periodExpenses = state.periodExpenses;
     final theme = Theme.of(context);
@@ -48,6 +55,12 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             icon: const Icon(Icons.refresh),
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        key: const Key('new_expense_button'),
+        tooltip: 'Nuevo gasto',
+        onPressed: () => _showCreateExpenseDialog(context, state),
+        child: const Icon(Icons.add),
       ),
       body: SafeArea(
         child: state.isLoading
@@ -298,6 +311,26 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     );
   }
 
+  Future<void> _showCreateExpenseDialog(
+    BuildContext context,
+    ExpensesState state,
+  ) {
+    final currentUser = ref.read(currentAuthUserProvider);
+    final members = ref.read(membersControllerProvider).members;
+    final now = ref.read(clockProvider)();
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _ExpenseFormDialog(
+        categories: state.categories,
+        currentUser: currentUser,
+        members: members,
+        initialDate: now,
+        onSave: (input) =>
+            ref.read(expensesControllerProvider.notifier).createExpense(input),
+      ),
+    );
+  }
+
   static String _formatAmount(double amount) {
     if (amount == amount.roundToDouble()) {
       return '\$ ${amount.toInt()}';
@@ -359,6 +392,272 @@ class _ExpenseMetricCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ExpenseFormDialog extends StatefulWidget {
+  const _ExpenseFormDialog({
+    required this.categories,
+    required this.currentUser,
+    required this.members,
+    required this.initialDate,
+    required this.onSave,
+  });
+
+  final List<ExpenseCategoryModel> categories;
+  final AuthUser? currentUser;
+  final List<HouseholdMemberDetails> members;
+  final DateTime initialDate;
+  final Future<void> Function(CreateExpenseInput input) onSave;
+
+  @override
+  State<_ExpenseFormDialog> createState() => _ExpenseFormDialogState();
+}
+
+class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _amountController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  late final TextEditingController _dateController;
+  late String _selectedCategoryValue;
+  late String _selectedPayerId;
+  bool _isSaving = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.initialDate;
+    _dateController = TextEditingController(
+      text:
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+    );
+    _selectedCategoryValue = widget.categories.isNotEmpty
+        ? widget.categories.first.id
+        : defaultExpenseCategories.first;
+    _selectedPayerId =
+        widget.currentUser?.id ??
+        (widget.members.isNotEmpty ? widget.members.first.userId : '');
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _descriptionController.dispose();
+    _dateController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final rawAmount = _amountController.text.trim().replaceAll(',', '.');
+    final amount = double.tryParse(rawAmount) ?? 0;
+
+    String? categoryId;
+    String? categoryName;
+    if (widget.categories.isNotEmpty) {
+      for (final c in widget.categories) {
+        if (c.id == _selectedCategoryValue) {
+          categoryId = c.id;
+          categoryName = c.name;
+          break;
+        }
+      }
+    } else {
+      categoryName = _selectedCategoryValue;
+    }
+
+    final rawDate = _dateController.text.trim();
+    final isoDate = rawDate.isNotEmpty
+        ? '${rawDate}T12:00:00.000Z'
+        : widget.initialDate.toUtc().toIso8601String();
+
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.onSave(
+        CreateExpenseInput(
+          amount: amount,
+          description: _descriptionController.text.trim(),
+          date: isoDate,
+          payerId: _selectedPayerId,
+          categoryId: categoryId,
+          categoryName: categoryName,
+        ),
+      );
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } on ExpenseFailure catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _errorMessage = error.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _errorMessage = 'No se pudo guardar el gasto.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUserId = widget.currentUser?.id;
+    final otherMembers = [
+      for (final m in widget.members)
+        if (m.userId != currentUserId) m,
+    ];
+    final payerItems = <DropdownMenuItem<String>>[
+      if (currentUserId != null)
+        DropdownMenuItem(
+          value: currentUserId,
+          child: Text(
+            'Tú (${widget.currentUser?.name?.trim().isNotEmpty == true ? widget.currentUser!.name!.trim() : widget.currentUser!.email})',
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      for (final m in otherMembers)
+        DropdownMenuItem(
+          value: m.userId,
+          child: Text(
+            m.name.trim().isNotEmpty ? m.name.trim() : m.email,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ];
+
+    return AlertDialog(
+      title: const Text('Registrar gasto'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                key: const Key('expense_amount_field'),
+                controller: _amountController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Monto',
+                  prefixText: '\$ ',
+                ),
+                validator: (value) {
+                  final parsed = double.tryParse(
+                    (value ?? '').trim().replaceAll(',', '.'),
+                  );
+                  if (parsed == null || parsed <= 0) {
+                    return 'Ingresa un monto válido';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('expense_description_field'),
+                controller: _descriptionController,
+                decoration: const InputDecoration(
+                  labelText: 'Descripción',
+                ),
+                validator: (value) {
+                  if ((value ?? '').trim().isEmpty) {
+                    return 'La descripción es requerida';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('expense_category_field'),
+                initialValue: _selectedCategoryValue,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Categoría',
+                ),
+                items: widget.categories.isNotEmpty
+                    ? [
+                        for (final c in widget.categories)
+                          DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              c.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ]
+                    : [
+                        for (final name in defaultExpenseCategories)
+                          DropdownMenuItem(
+                            value: name,
+                            child: Text(
+                              name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectedCategoryValue = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('expense_payer_field'),
+                initialValue: _selectedPayerId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Pagado por',
+                ),
+                items: payerItems,
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectedPayerId = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('expense_date_field'),
+                controller: _dateController,
+                decoration: const InputDecoration(
+                  labelText: 'Fecha (AAAA-MM-DD)',
+                ),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('save_expense_button'),
+          onPressed: _isSaving ? null : _submit,
+          child: const Text('Guardar gasto'),
+        ),
+      ],
     );
   }
 }
