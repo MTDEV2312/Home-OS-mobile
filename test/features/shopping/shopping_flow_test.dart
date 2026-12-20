@@ -1,0 +1,319 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
+import 'package:home_os_mobile/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({AuthUser? initialUser}) : _currentUser = initialUser;
+
+  AuthUser? _currentUser;
+  final _controller = StreamController<AuthUser?>.broadcast();
+
+  @override
+  AuthUser? get currentUser => _currentUser;
+
+  @override
+  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
+
+  @override
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeHouseholdGateway implements HouseholdGateway {
+  FakeHouseholdGateway({List<UserHousehold> households = const []})
+    : _households = List.of(households);
+
+  final List<UserHousehold> _households;
+
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    return List.of(_households);
+  }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    return const [];
+  }
+
+  @override
+  Future<void> updateMemberRole({
+    required String householdId,
+    required String userId,
+    required HouseholdRole newRole,
+  }) async {}
+
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {}
+}
+
+class FakeDashboardGateway implements DashboardGateway {
+  const FakeDashboardGateway();
+
+  @override
+  Future<DashboardSnapshot> fetchDashboard(String householdId) async {
+    return const DashboardSnapshot();
+  }
+}
+
+class FakeConnectivityMonitor implements ConnectivityMonitor {
+  FakeConnectivityMonitor({this.online = true});
+
+  bool online;
+  final _controller = StreamController<bool>.broadcast();
+
+  @override
+  Future<bool> isOnline() async => online;
+
+  @override
+  Stream<bool> get onStatusChange => _controller.stream;
+
+  void setOnline(bool value) {
+    online = value;
+    _controller.add(value);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeShoppingGateway implements ShoppingGateway {
+  FakeShoppingGateway({
+    Map<String, List<ShoppingListModel>> listsByHousehold = const {},
+    Map<String, List<ShoppingItemModel>> itemsByHousehold = const {},
+  }) : _listsByHousehold = {
+         for (final e in listsByHousehold.entries) e.key: List.of(e.value),
+       },
+       _itemsByHousehold = {
+         for (final e in itemsByHousehold.entries) e.key: List.of(e.value),
+       };
+
+  final Map<String, List<ShoppingListModel>> _listsByHousehold;
+  final Map<String, List<ShoppingItemModel>> _itemsByHousehold;
+
+  @override
+  Future<ShoppingData> getShoppingData(String householdId) async {
+    return ShoppingData(
+      lists: List.of(_listsByHousehold[householdId] ?? const []),
+      items: List.of(_itemsByHousehold[householdId] ?? const []),
+    );
+  }
+
+  void removeItemExternally(String householdId, String itemId) {
+    _itemsByHousehold[householdId]?.removeWhere((i) => i.id == itemId);
+  }
+
+  void addItemExternally(ShoppingItemModel item) {
+    _itemsByHousehold.putIfAbsent(item.householdId, () => []).add(item);
+  }
+}
+
+void main() {
+  testWidgets(
+    'navigates to shopping screen, displays household lists with progress, switches active list, and refreshes external changes',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway(
+        listsByHousehold: const {
+          'hh-1': [
+            ShoppingListModel(
+              id: 'list-1',
+              householdId: 'hh-1',
+              name: 'Supermercado',
+            ),
+            ShoppingListModel(
+              id: 'list-2',
+              householdId: 'hh-1',
+              name: 'Farmacia',
+            ),
+          ],
+        },
+        itemsByHousehold: const {
+          'hh-1': [
+            ShoppingItemModel(
+              id: 'item-1',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Leche',
+              quantity: '2 litros',
+              category: 'Supermercado',
+              isPurchased: true,
+            ),
+            ShoppingItemModel(
+              id: 'item-2',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Pan',
+              quantity: '1 unidad',
+              category: 'Supermercado',
+              isPurchased: false,
+            ),
+            ShoppingItemModel(
+              id: 'item-3',
+              listId: 'list-2',
+              householdId: 'hh-1',
+              itemName: 'Alcohol',
+              quantity: '1 unidad',
+              category: 'Farmacia',
+              isPurchased: false,
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shopping_screen')), findsOneWidget);
+      expect(find.text('Supermercado (1/2)'), findsOneWidget);
+      expect(find.text('Farmacia (0/1)'), findsOneWidget);
+      expect(find.text('Leche'), findsOneWidget);
+      expect(find.text('Pan'), findsOneWidget);
+      expect(find.text('Alcohol'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('1/2 comprados'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('shopping_list_chip_list-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alcohol'), findsOneWidget);
+      expect(find.text('Leche'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('0/1 comprados'),
+        ),
+        findsOneWidget,
+      );
+
+      expect((await db.getShoppingListsForHousehold('hh-1')).length, 2);
+      expect((await db.getShoppingItemsForHousehold('hh-1')).length, 3);
+
+      shoppingGateway.removeItemExternally('hh-1', 'item-3');
+      await tester.tap(find.byKey(const Key('shopping_refresh_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alcohol'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('0/0 comprados'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      shoppingGateway.addItemExternally(
+        const ShoppingItemModel(
+          id: 'item-4',
+          listId: 'list-2',
+          householdId: 'hh-1',
+          itemName: 'Ibuprofeno',
+          quantity: '1 caja',
+          category: 'Farmacia',
+          isPurchased: false,
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ibuprofeno'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('0/1 comprados'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+}
