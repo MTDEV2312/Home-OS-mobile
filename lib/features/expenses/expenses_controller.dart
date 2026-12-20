@@ -128,7 +128,7 @@ class ExpensesController extends Notifier<ExpensesState> {
   bool _isSyncing = false;
   int _localIdSeq = 0;
 
-  static const _syncEntityTypes = ['expense'];
+  static const _syncEntityTypes = ['expense', 'budget'];
 
   @override
   ExpensesState build() {
@@ -293,9 +293,267 @@ class ExpensesController extends Notifier<ExpensesState> {
     await ref.read(dashboardControllerProvider.notifier).refresh();
   }
 
+  /// Updates an existing expense online, updates cache, and refreshes dashboard.
+  Future<void> updateExpense(
+    ExpenseModel expense,
+    CreateExpenseInput input,
+  ) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const ExpenseFailure('No hay un hogar activo');
+    }
+    if (input.amount <= 0) {
+      throw const ExpenseFailure('Ingresa un monto válido');
+    }
+    final trimmedDescription = input.description.trim();
+    if (trimmedDescription.isEmpty) {
+      throw const ExpenseFailure('La descripción es requerida');
+    }
+
+    final normalized = CreateExpenseInput(
+      amount: input.amount,
+      description: trimmedDescription,
+      date: input.date,
+      payerId: input.payerId,
+      categoryId: input.categoryId,
+      categoryName: input.categoryName,
+    );
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updated = expense.copyWith(
+        amount: normalized.amount,
+        description: normalized.description,
+        date: normalized.date,
+        payerId: normalized.payerId,
+        categoryId: normalized.categoryId,
+        categoryName: normalized.categoryName,
+      );
+      if (db != null) {
+        await db.upsertExpense(_expenseToCompanion(householdId, updated));
+      }
+      final pendingCount = await _enqueueExpenseSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'expense',
+        entityId: expense.id,
+        operation: 'UPDATE',
+        payload: {
+          'amount': normalized.amount,
+          'description': normalized.description,
+          'date': normalized.date,
+          'payer_id': normalized.payerId,
+          'category_id': normalized.categoryId,
+          'category_name': normalized.categoryName,
+        },
+      );
+      if (!_disposed) {
+        final nextExpenses = [
+          for (final e in state.expenses)
+            if (e.id == updated.id) updated else e,
+        ]..sort((a, b) => b.date.compareTo(a.date));
+        state = state.copyWith(
+          expenses: nextExpenses,
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
+    final updated = await ref
+        .read(expenseGatewayProvider)
+        .updateExpense(
+          householdId: householdId,
+          expenseId: expense.id,
+          input: normalized,
+        );
+    if (db != null) {
+      await db.upsertExpense(_expenseToCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      final nextExpenses = [
+        for (final e in state.expenses)
+          if (e.id == updated.id) updated else e,
+      ]..sort((a, b) => b.date.compareTo(a.date));
+      state = state.copyWith(expenses: nextExpenses);
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
+  /// Deletes an expense online or queues offline, canceling unsynced local ops.
+  Future<void> deleteExpense(ExpenseModel expense) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final isLocalOnly = expense.id.startsWith('local-expense-');
+      var pendingCount = state.pendingSyncCount;
+      if (db != null) {
+        await db.deleteExpense(householdId: householdId, expenseId: expense.id);
+        await db.deletePendingSyncOperationsForEntity(
+          householdId: householdId,
+          entityType: 'expense',
+          entityId: expense.id,
+        );
+      }
+      if (!isLocalOnly) {
+        pendingCount = await _enqueueExpenseSync(
+          db: db,
+          householdId: householdId,
+          entityType: 'expense',
+          entityId: expense.id,
+          operation: 'DELETE',
+          payload: const {},
+        );
+      } else if (db != null) {
+        pendingCount = (await db.getPendingSyncOperations(
+          householdId,
+          entityTypes: _syncEntityTypes,
+        )).length;
+      }
+      if (!_disposed) {
+        state = state.copyWith(
+          expenses: [
+            for (final e in state.expenses)
+              if (e.id != expense.id) e,
+          ],
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
+    await ref
+        .read(expenseGatewayProvider)
+        .deleteExpense(householdId: householdId, expenseId: expense.id);
+    if (db != null) {
+      await db.deleteExpense(householdId: householdId, expenseId: expense.id);
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        expenses: [
+          for (final e in state.expenses)
+            if (e.id != expense.id) e,
+        ],
+      );
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
+  /// Sets or updates the monthly budget for the selected period online or offline.
+  Future<void> setMonthlyBudget(double amount) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const ExpenseFailure('No hay un hogar activo');
+    }
+    if (amount <= 0) {
+      throw const ExpenseFailure('Ingresa un presupuesto válido');
+    }
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final periodKey = state.selectedPeriodKey;
+      final startDate = '$periodKey-01';
+      ExpenseBudgetModel? existing;
+      for (final b in state.budgets) {
+        if (b.period == 'MONTHLY' && b.startDate.startsWith(periodKey)) {
+          existing = b;
+          break;
+        }
+      }
+      final localBudget = ExpenseBudgetModel(
+        id: existing?.id ?? 'local-budget-$periodKey',
+        householdId: householdId,
+        amount: amount,
+        period: 'MONTHLY',
+        startDate: existing?.startDate ?? startDate,
+      );
+      if (db != null) {
+        await db.upsertBudget(_budgetToCompanion(householdId, localBudget));
+        await db.deletePendingSyncOperationsForEntity(
+          householdId: householdId,
+          entityType: 'budget',
+          entityId: periodKey,
+        );
+      }
+      final pendingCount = await _enqueueExpenseSync(
+        db: db,
+        householdId: householdId,
+        entityType: 'budget',
+        entityId: periodKey,
+        operation: 'SET_MONTHLY_BUDGET',
+        payload: {
+          'amount': amount,
+          'year': state.selectedYear,
+          'month': state.selectedMonth,
+        },
+      );
+      if (!_disposed) {
+        final exists = state.budgets.any((b) => b.id == localBudget.id);
+        final nextBudgets = exists
+            ? [
+                for (final b in state.budgets)
+                  if (b.id == localBudget.id) localBudget else b,
+              ]
+            : [...state.budgets, localBudget];
+        state = state.copyWith(
+          budgets: nextBudgets,
+          isOffline: true,
+          pendingSyncCount: pendingCount,
+        );
+      }
+      await ref.read(dashboardControllerProvider.notifier).refresh();
+      return;
+    }
+
+    final saved = await ref
+        .read(expenseGatewayProvider)
+        .setMonthlyBudget(
+          householdId: householdId,
+          amount: amount,
+          year: state.selectedYear,
+          month: state.selectedMonth,
+        );
+    if (db != null) {
+      await db.upsertBudget(_budgetToCompanion(householdId, saved));
+    }
+    if (!_disposed) {
+      final exists = state.budgets.any((b) => b.id == saved.id);
+      final nextBudgets = exists
+          ? [
+              for (final b in state.budgets)
+                if (b.id == saved.id) saved else b,
+            ]
+          : [...state.budgets, saved];
+      state = state.copyWith(budgets: nextBudgets);
+    }
+    await ref.read(dashboardControllerProvider.notifier).refresh();
+  }
+
   Future<int> _enqueueExpenseSync({
     required AppDatabase? db,
     required String householdId,
+    String entityType = 'expense',
     required String entityId,
     required String operation,
     required Map<String, Object?> payload,
@@ -306,7 +564,7 @@ class ExpensesController extends Notifier<ExpensesState> {
     await db.enqueueSyncOperation(
       PendingSyncOperationsCompanion.insert(
         householdId: householdId,
-        entityType: 'expense',
+        entityType: entityType,
         entityId: entityId,
         operation: operation,
         payload: jsonEncode(payload),
@@ -378,6 +636,51 @@ class ExpensesController extends Notifier<ExpensesState> {
               fromEntityId: op.entityId,
               toEntityId: created.id,
             );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'expense' && op.operation == 'UPDATE') {
+            final payerId =
+                (payload['payer_id'] as String?) ??
+                ref.read(currentAuthUserProvider)?.id;
+            if (payerId == null) break;
+            final updated = await ref
+                .read(expenseGatewayProvider)
+                .updateExpense(
+                  householdId: householdId,
+                  expenseId: op.entityId,
+                  input: CreateExpenseInput(
+                    amount: (payload['amount'] as num).toDouble(),
+                    description: (payload['description'] ?? '') as String,
+                    date: (payload['date'] ?? '') as String,
+                    payerId: payerId,
+                    categoryId: payload['category_id'] as String?,
+                    categoryName: payload['category_name'] as String?,
+                  ),
+                );
+            await db.upsertExpense(_expenseToCompanion(householdId, updated));
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'expense' && op.operation == 'DELETE') {
+            await ref
+                .read(expenseGatewayProvider)
+                .deleteExpense(
+                  householdId: householdId,
+                  expenseId: op.entityId,
+                );
+            await db.deleteExpense(
+              householdId: householdId,
+              expenseId: op.entityId,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'budget' &&
+              op.operation == 'SET_MONTHLY_BUDGET') {
+            final saved = await ref
+                .read(expenseGatewayProvider)
+                .setMonthlyBudget(
+                  householdId: householdId,
+                  amount: (payload['amount'] as num).toDouble(),
+                  year: (payload['year'] as num).toInt(),
+                  month: (payload['month'] as num).toInt(),
+                );
+            await db.upsertBudget(_budgetToCompanion(householdId, saved));
             await db.deletePendingSyncOperation(op.id);
           } else {
             break;
@@ -515,6 +818,19 @@ class ExpensesController extends Notifier<ExpensesState> {
     );
   }
 
+  CachedBudgetsCompanion _budgetToCompanion(
+    String householdId,
+    ExpenseBudgetModel b,
+  ) {
+    return CachedBudgetsCompanion.insert(
+      id: b.id,
+      householdId: householdId,
+      amount: b.amount,
+      period: b.period,
+      startDate: b.startDate,
+    );
+  }
+
   Future<void> _cacheData(
     AppDatabase db,
     String householdId,
@@ -526,14 +842,7 @@ class ExpensesController extends Notifier<ExpensesState> {
         for (final e in data.expenses) _expenseToCompanion(householdId, e),
       ],
       budgets: [
-        for (final b in data.budgets)
-          CachedBudgetsCompanion.insert(
-            id: b.id,
-            householdId: householdId,
-            amount: b.amount,
-            period: b.period,
-            startDate: b.startDate,
-          ),
+        for (final b in data.budgets) _budgetToCompanion(householdId, b),
       ],
       categories: [
         for (final c in data.categories)
