@@ -18,6 +18,19 @@ const shoppingCategories = <String>[
   'Otros',
 ];
 
+/// Units matching HomeOS web shopping screen.
+const shoppingUnits = <String>[
+  'unidades',
+  'kg',
+  'g',
+  'litros',
+  'ml',
+  'paquetes',
+  'cajas',
+  'rollos',
+  'bolsas',
+];
+
 const Object _unset = Object();
 
 /// Shopping list entity mirrored from Supabase `shopping_lists` table.
@@ -137,6 +150,19 @@ class ShoppingData {
   final List<ShoppingItemModel> items;
 }
 
+/// Input payload for creating a shopping list item.
+class CreateShoppingItemInput {
+  const CreateShoppingItemInput({
+    required this.itemName,
+    this.quantity,
+    this.category = 'Supermercado',
+  });
+
+  final String itemName;
+  final String? quantity;
+  final String? category;
+}
+
 /// Contract for household shopping queries and mutations.
 abstract class ShoppingGateway {
   Future<ShoppingData> getShoppingData(String householdId);
@@ -144,6 +170,19 @@ abstract class ShoppingGateway {
   Future<ShoppingListModel> createShoppingList({
     required String householdId,
     required String name,
+  });
+
+  Future<ShoppingItemModel> addShoppingItem({
+    required String householdId,
+    required String listId,
+    required String addedBy,
+    required CreateShoppingItemInput input,
+  });
+
+  Future<ShoppingItemModel> updateItemPurchased({
+    required String householdId,
+    required String itemId,
+    required bool isPurchased,
   });
 }
 
@@ -159,6 +198,25 @@ class EmptyShoppingGateway implements ShoppingGateway {
   Future<ShoppingListModel> createShoppingList({
     required String householdId,
     required String name,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
+
+  @override
+  Future<ShoppingItemModel> addShoppingItem({
+    required String householdId,
+    required String listId,
+    required String addedBy,
+    required CreateShoppingItemInput input,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
+
+  @override
+  Future<ShoppingItemModel> updateItemPurchased({
+    required String householdId,
+    required String itemId,
+    required bool isPurchased,
   }) {
     throw UnimplementedError('ShoppingGateway not configured');
   }

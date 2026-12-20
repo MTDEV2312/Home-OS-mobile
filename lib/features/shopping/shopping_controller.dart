@@ -137,6 +137,75 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
+  /// Adds an item to the active shopping list online and caches it in SQLite.
+  Future<void> addItem(CreateShoppingItemInput input) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    final activeListId = state.activeList?.id;
+    final userId = ref.read(currentAuthUserProvider)?.id;
+    if (householdId == null || activeListId == null || userId == null) {
+      throw const ShoppingFailure('No hay una lista o usuario activo');
+    }
+    final trimmed = input.itemName.trim();
+    if (trimmed.isEmpty) {
+      throw const ShoppingFailure('El producto es requerido');
+    }
+
+    final normalized = CreateShoppingItemInput(
+      itemName: trimmed,
+      quantity: input.quantity,
+      category: input.category,
+    );
+    final created = await ref
+        .read(shoppingGatewayProvider)
+        .addShoppingItem(
+          householdId: householdId,
+          listId: activeListId,
+          addedBy: userId,
+          input: normalized,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertShoppingListItem(_itemToCompanion(householdId, created));
+    }
+    if (!_disposed) {
+      state = state.copyWith(items: [...state.items, created]);
+    }
+  }
+
+  /// Toggles an item's purchased status online and updates the SQLite cache.
+  Future<void> toggleItemPurchased(ShoppingItemModel item) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    final updated = await ref
+        .read(shoppingGatewayProvider)
+        .updateItemPurchased(
+          householdId: householdId,
+          itemId: item.id,
+          isPurchased: !item.isPurchased,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertShoppingListItem(_itemToCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        items: [
+          for (final i in state.items)
+            if (i.id == updated.id) updated else i,
+        ],
+      );
+    }
+  }
+
   /// Reloads shopping lists and items for the active household.
   Future<void> refresh() async {
     final householdId = ref
