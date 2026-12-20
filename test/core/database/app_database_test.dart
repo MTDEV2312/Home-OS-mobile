@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -329,5 +331,166 @@ void main() {
     );
     expect(hh2Ops.length, 1);
     expect(hh2Ops.first.entityId, 'local-1');
+  });
+
+  test('persists shopping lists, items, and local list ID remapping isolated by household in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertShoppingList(
+      CachedShoppingListsCompanion.insert(
+        id: 'local-list-1',
+        householdId: 'hh-1',
+        name: 'Super',
+      ),
+    );
+    await db.upsertShoppingList(
+      CachedShoppingListsCompanion.insert(
+        id: 'list-hh2',
+        householdId: 'hh-2',
+        name: 'Farmacia',
+      ),
+    );
+
+    await db.upsertShoppingListItem(
+      CachedShoppingListItemsCompanion.insert(
+        id: 'local-item-1',
+        listId: 'local-list-1',
+        householdId: 'hh-1',
+        addedBy: const Value('user-1'),
+        itemName: 'Leche',
+        quantity: const Value('2 litros'),
+        category: const Value('Supermercado'),
+        isPurchased: const Value(false),
+      ),
+    );
+    await db.upsertShoppingListItem(
+      CachedShoppingListItemsCompanion.insert(
+        id: 'item-hh2',
+        listId: 'list-hh2',
+        householdId: 'hh-2',
+        itemName: 'Jabón',
+      ),
+    );
+
+    final op1Id = await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list',
+        entityId: 'local-list-1',
+        operation: 'CREATE',
+        payload: '{"name":"Super"}',
+      ),
+    );
+    final op2Id = await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list_item',
+        entityId: 'local-item-1',
+        operation: 'CREATE',
+        payload: '{"list_id":"local-list-1","item_name":"Leche"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list_item',
+        entityId: 'local-item-1',
+        operation: 'TOGGLE_PURCHASED',
+        payload: '{"is_purchased":true}',
+      ),
+    );
+
+    expect(
+      (await db.getShoppingListsForHousehold('hh-1')).map((l) => l.id),
+      ['local-list-1'],
+    );
+    expect(
+      (await db.getShoppingListsForHousehold('hh-2')).map((l) => l.id),
+      ['list-hh2'],
+    );
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-1')).map((i) => i.id),
+      ['local-item-1'],
+    );
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-2')).map((i) => i.id),
+      ['item-hh2'],
+    );
+
+    final initialOps = await db.getPendingSyncOperations(
+      'hh-1',
+      entityTypes: ['shopping_list', 'shopping_list_item'],
+    );
+    expect(initialOps.map((o) => o.operation), [
+      'CREATE',
+      'CREATE',
+      'TOGGLE_PURCHASED',
+    ]);
+
+    await db.replaceShoppingListId(
+      householdId: 'hh-1',
+      localListId: 'local-list-1',
+      syncedList: CachedShoppingListsCompanion.insert(
+        id: 'srv-list-1',
+        householdId: 'hh-1',
+        name: 'Super',
+      ),
+    );
+    await db.deletePendingSyncOperation(op1Id);
+
+    expect(
+      (await db.getShoppingListsForHousehold('hh-1')).map((l) => l.id),
+      ['srv-list-1'],
+    );
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-1')).single.listId,
+      'srv-list-1',
+    );
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-2')).single.listId,
+      'list-hh2',
+    );
+
+    final afterListSync = await db.getPendingSyncOperations(
+      'hh-1',
+      entityTypes: ['shopping_list', 'shopping_list_item'],
+    );
+    expect(afterListSync.length, 2);
+    expect(
+      (jsonDecode(afterListSync.first.payload) as Map<String, dynamic>)['list_id'],
+      'srv-list-1',
+    );
+
+    await db.replaceShoppingItemId(
+      localItemId: 'local-item-1',
+      syncedItem: CachedShoppingListItemsCompanion.insert(
+        id: 'srv-item-1',
+        listId: 'srv-list-1',
+        householdId: 'hh-1',
+        itemName: 'Leche',
+        quantity: const Value('2 litros'),
+        category: const Value('Supermercado'),
+      ),
+    );
+    await db.remapPendingSyncEntityId(
+      householdId: 'hh-1',
+      entityType: 'shopping_list_item',
+      fromEntityId: 'local-item-1',
+      toEntityId: 'srv-item-1',
+    );
+    await db.deletePendingSyncOperation(op2Id);
+
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-1')).single.id,
+      'srv-item-1',
+    );
+    final remaining = await db.getPendingSyncOperations(
+      'hh-1',
+      entityTypes: ['shopping_list', 'shopping_list_item'],
+    );
+    expect(remaining.length, 1);
+    expect(remaining.single.entityId, 'srv-item-1');
+    expect(remaining.single.operation, 'TOGGLE_PURCHASED');
   });
 }
