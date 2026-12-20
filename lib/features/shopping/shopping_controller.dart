@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -84,6 +85,7 @@ class ShoppingState {
 /// Loads, caches, and manages shopping lists and items for the active household.
 class ShoppingController extends Notifier<ShoppingState> {
   bool _disposed = false;
+  bool _isSyncing = false;
   int _localIdSeq = 0;
 
   static const _syncEntityTypes = ['shopping_list', 'shopping_list_item'];
@@ -96,7 +98,23 @@ class ShoppingController extends Notifier<ShoppingState> {
       ),
     );
     _disposed = false;
-    ref.onDispose(() => _disposed = true);
+
+    StreamSubscription<bool>? connectivitySub;
+    if (householdId != null) {
+      connectivitySub = ref
+          .read(connectivityMonitorProvider)
+          .onStatusChange
+          .listen((online) {
+            if (online && !_disposed) {
+              unawaited(syncPendingOperations(householdId));
+            }
+          });
+    }
+
+    ref.onDispose(() {
+      _disposed = true;
+      connectivitySub?.cancel();
+    });
 
     if (householdId == null) {
       return const ShoppingState();
@@ -357,9 +375,169 @@ class ShoppingController extends Notifier<ShoppingState> {
     await _load(householdId);
   }
 
+  /// Flushes queued offline shopping mutations in FIFO order when back online.
+  Future<void> syncPendingOperations(String householdId) async {
+    if (_isSyncing || _disposed) return;
+    _isSyncing = true;
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final online = await ref.read(connectivityMonitorProvider).isOnline();
+      if (db == null || !online || _disposed) return;
+
+      var trackedActiveListId = state.activeListId;
+
+      while (!_disposed) {
+        final ops = await db.getPendingSyncOperations(
+          householdId,
+          entityTypes: _syncEntityTypes,
+        );
+        if (ops.isEmpty) break;
+        final op = ops.first;
+
+        try {
+          final payload = Map<String, dynamic>.from(
+            jsonDecode(op.payload) as Map,
+          );
+          if (op.entityType == 'shopping_list' && op.operation == 'CREATE') {
+            final created = await ref
+                .read(shoppingGatewayProvider)
+                .createShoppingList(
+                  householdId: householdId,
+                  name: (payload['name'] ?? '') as String,
+                );
+            await db.replaceShoppingListId(
+              householdId: householdId,
+              localListId: op.entityId,
+              syncedList: _listToCompanion(householdId, created),
+            );
+            if (trackedActiveListId == op.entityId) {
+              trackedActiveListId = created.id;
+            }
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'shopping_list_item' &&
+              op.operation == 'CREATE') {
+            final listId = (payload['list_id'] ?? '') as String;
+            final addedBy =
+                (payload['added_by'] as String?) ??
+                ref.read(currentAuthUserProvider)?.id;
+            if (listId.isEmpty || addedBy == null) break;
+            final created = await ref
+                .read(shoppingGatewayProvider)
+                .addShoppingItem(
+                  householdId: householdId,
+                  listId: listId,
+                  addedBy: addedBy,
+                  input: CreateShoppingItemInput(
+                    itemName: (payload['item_name'] ?? '') as String,
+                    quantity: payload['quantity'] as String?,
+                    category: payload['category'] as String?,
+                  ),
+                );
+            await db.replaceShoppingItemId(
+              localItemId: op.entityId,
+              syncedItem: _itemToCompanion(householdId, created),
+            );
+            await db.remapPendingSyncEntityId(
+              householdId: householdId,
+              entityType: 'shopping_list_item',
+              fromEntityId: op.entityId,
+              toEntityId: created.id,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'shopping_list_item' &&
+              op.operation == 'TOGGLE_PURCHASED') {
+            final isPurchased = (payload['is_purchased'] as bool?) ?? false;
+            final updated = await ref
+                .read(shoppingGatewayProvider)
+                .updateItemPurchased(
+                  householdId: householdId,
+                  itemId: op.entityId,
+                  isPurchased: isPurchased,
+                );
+            await db.upsertShoppingListItem(
+              _itemToCompanion(householdId, updated),
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+
+      final remaining = (await db.getPendingSyncOperations(
+        householdId,
+        entityTypes: _syncEntityTypes,
+      )).length;
+
+      if (remaining == 0) {
+        try {
+          final remote = await ref
+              .read(shoppingGatewayProvider)
+              .getShoppingData(householdId);
+          await _cacheData(db, householdId, remote);
+          final visible = remote.lists.where((l) => !l.isArchived).toList();
+          final nextActiveId =
+              trackedActiveListId != null &&
+                  visible.any((l) => l.id == trackedActiveListId)
+              ? trackedActiveListId
+              : (visible.isNotEmpty ? visible.first.id : null);
+          if (!_disposed) {
+            state = state.copyWith(
+              lists: remote.lists,
+              items: remote.items,
+              activeListId: nextActiveId,
+              isLoading: false,
+              isOffline: false,
+              pendingSyncCount: 0,
+            );
+          }
+        } catch (_) {
+          final cached = await _readCachedData(db, householdId);
+          if (!_disposed) {
+            state = state.copyWith(
+              lists: cached.lists,
+              items: cached.items,
+              activeListId: trackedActiveListId,
+              isLoading: false,
+              isOffline: true,
+              pendingSyncCount: 0,
+            );
+          }
+        }
+      } else {
+        final cached = await _readCachedData(db, householdId);
+        if (!_disposed) {
+          state = state.copyWith(
+            lists: cached.lists,
+            items: cached.items,
+            activeListId: trackedActiveListId,
+            isLoading: false,
+            isOffline: true,
+            pendingSyncCount: remaining,
+          );
+        }
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
   Future<void> _load(String householdId) async {
     final db = ref.read(appDatabaseProvider);
     final online = await ref.read(connectivityMonitorProvider).isOnline();
+
+    if (online && db != null) {
+      final pending = await db.getPendingSyncOperations(
+        householdId,
+        entityTypes: _syncEntityTypes,
+      );
+      if (pending.isNotEmpty) {
+        await syncPendingOperations(householdId);
+        return;
+      }
+    }
 
     ShoppingData data;
     var isOffline = !online;
