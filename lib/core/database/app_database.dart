@@ -425,4 +425,77 @@ class AppDatabase extends _$AppDatabase {
       await into(cachedShoppingListItems).insertOnConflictUpdate(syncedItem);
     });
   }
+
+  /// Deletes a cached shopping list and its child items scoped by [householdId].
+  Future<void> deleteShoppingList({
+    required String householdId,
+    required String listId,
+  }) {
+    return transaction(() async {
+      await (delete(cachedShoppingListItems)..where(
+            (t) =>
+                t.householdId.equals(householdId) & t.listId.equals(listId),
+          ))
+          .go();
+      await (delete(cachedShoppingLists)..where(
+            (t) => t.householdId.equals(householdId) & t.id.equals(listId),
+          ))
+          .go();
+    });
+  }
+
+  /// Deletes a single cached shopping list item scoped by [householdId].
+  Future<int> deleteShoppingListItem({
+    required String householdId,
+    required String itemId,
+  }) {
+    return (delete(cachedShoppingListItems)..where(
+          (t) => t.householdId.equals(householdId) & t.id.equals(itemId),
+        ))
+        .go();
+  }
+
+  /// Deletes queued sync operations for [listId] and all of its child items.
+  Future<void> deletePendingSyncOperationsForShoppingList({
+    required String householdId,
+    required String listId,
+    Iterable<String> itemIds = const [],
+  }) {
+    return transaction(() async {
+      final cachedChildRows =
+          await (select(cachedShoppingListItems)..where(
+                (t) =>
+                    t.householdId.equals(householdId) &
+                    t.listId.equals(listId),
+              ))
+              .get();
+      final childItemIds = <String>{
+        ...itemIds,
+        for (final row in cachedChildRows) row.id,
+      };
+      await deletePendingSyncOperationsForEntity(
+        householdId: householdId,
+        entityType: 'shopping_list',
+        entityId: listId,
+      );
+      final itemOps = await getPendingSyncOperations(
+        householdId,
+        entityType: 'shopping_list_item',
+      );
+      for (final op in itemOps) {
+        var belongsToList = childItemIds.contains(op.entityId);
+        if (!belongsToList) {
+          try {
+            final decoded = jsonDecode(op.payload);
+            belongsToList = decoded is Map && decoded['list_id'] == listId;
+          } catch (_) {
+            belongsToList = false;
+          }
+        }
+        if (belongsToList) {
+          await deletePendingSyncOperation(op.id);
+        }
+      }
+    });
+  }
 }
