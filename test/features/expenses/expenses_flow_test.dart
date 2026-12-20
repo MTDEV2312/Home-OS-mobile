@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -697,6 +699,229 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Farmacia'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'views cached expenses and registers a new expense offline with local persistence and pending sync indicator',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceExpensesDataForHousehold(
+        householdId: 'hh-1',
+        expenses: [
+          CachedExpensesCompanion.insert(
+            id: 'exp-1',
+            householdId: 'hh-1',
+            description: 'Supermercado',
+            amount: 300,
+            date: '2026-12-18T12:00:00.000Z',
+            payerId: const Value('user-1'),
+            categoryId: const Value('cat-1'),
+            categoryName: const Value('Alimentación'),
+          ),
+        ],
+        budgets: [
+          CachedBudgetsCompanion.insert(
+            id: 'bud-1',
+            householdId: 'hh-1',
+            amount: 1000,
+            period: 'MONTHLY',
+            startDate: '2026-12-01',
+          ),
+        ],
+        categories: [
+          CachedExpenseCategoriesCompanion.insert(
+            id: 'cat-1',
+            householdId: 'hh-1',
+            name: 'Alimentación',
+          ),
+          CachedExpenseCategoriesCompanion.insert(
+            id: 'cat-2',
+            householdId: 'hh-1',
+            name: 'Salud',
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway();
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('expenses_offline_banner')), findsOneWidget);
+      expect(
+        find.byKey(const Key('expenses_pending_sync_banner')),
+        findsNothing,
+      );
+      expect(find.text('Supermercado'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_budget')),
+          matching: find.text('\$ 1000'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 300'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_available')),
+          matching: find.text('\$ 700'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('new_expense_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('expense_amount_field')),
+        '200',
+      );
+      await tester.enterText(
+        find.byKey(const Key('expense_description_field')),
+        'Farmacia',
+      );
+      await tester.tap(find.byKey(const Key('expense_category_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Salud').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_expense_button')));
+      await tester.pumpAndSettle();
+
+      expect(expenseGateway.createExpenseCalls, 0);
+      expect(find.text('Farmacia'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 500'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_available')),
+          matching: find.text('\$ 500'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_budget_progress')),
+          matching: find.text('50% utilizado'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('expenses_pending_sync_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('1 cambio pendiente de sincronizar'), findsOneWidget);
+
+      final cachedExpenses = await db.getExpensesForHousehold('hh-1');
+      expect(cachedExpenses.length, 2);
+      final localRow = cachedExpenses.firstWhere(
+        (e) => e.description == 'Farmacia',
+      );
+      expect(localRow.id.startsWith('local-expense-'), isTrue);
+      expect(localRow.amount, 200.0);
+      expect(localRow.payerId, 'user-1');
+      expect(localRow.categoryId, 'cat-2');
+      expect(localRow.categoryName, 'Salud');
+
+      final pendingOps = await db.getPendingSyncOperations(
+        'hh-1',
+        entityType: 'expense',
+      );
+      expect(pendingOps.length, 1);
+      expect(pendingOps.single.operation, 'CREATE');
+      expect(pendingOps.single.entityId, localRow.id);
+      final payload =
+          jsonDecode(pendingOps.single.payload) as Map<String, dynamic>;
+      expect(payload['amount'], 200.0);
+      expect(payload['description'], 'Farmacia');
+      expect(payload['category_id'], 'cat-2');
+      expect(payload['category_name'], 'Salud');
+      expect(payload['payer_id'], 'user-1');
+      expect(payload['date'], '2026-12-20T12:00:00.000Z');
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_expenses')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_monthly_spent')),
+          matching: find.text('\$ 500'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }
