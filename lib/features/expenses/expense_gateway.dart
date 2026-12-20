@@ -112,6 +112,25 @@ class ExpenseBudgetModel {
   final String startDate;
 }
 
+/// Input payload for creating an expense record.
+class CreateExpenseInput {
+  const CreateExpenseInput({
+    required this.amount,
+    required this.description,
+    required this.date,
+    required this.payerId,
+    this.categoryId,
+    this.categoryName,
+  });
+
+  final double amount;
+  final String description;
+  final String date;
+  final String payerId;
+  final String? categoryId;
+  final String? categoryName;
+}
+
 /// Combined expenses, budgets, and categories payload for a household.
 class ExpensesData {
   const ExpensesData({
@@ -128,6 +147,11 @@ class ExpensesData {
 /// Contract for fetching and managing household expenses.
 abstract class ExpenseGateway {
   Future<ExpensesData> getExpensesData(String householdId);
+
+  Future<ExpenseModel> createExpense({
+    required String householdId,
+    required CreateExpenseInput input,
+  });
 }
 
 /// Safe empty gateway default for unrelated widget tests.
@@ -137,6 +161,14 @@ class EmptyExpenseGateway implements ExpenseGateway {
   @override
   Future<ExpensesData> getExpensesData(String householdId) async {
     return const ExpensesData();
+  }
+
+  @override
+  Future<ExpenseModel> createExpense({
+    required String householdId,
+    required CreateExpenseInput input,
+  }) async {
+    throw UnimplementedError();
   }
 }
 

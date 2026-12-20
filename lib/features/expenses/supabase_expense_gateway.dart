@@ -43,6 +43,31 @@ class SupabaseExpenseGateway implements ExpenseGateway {
     );
   }
 
+  @override
+  Future<ExpenseModel> createExpense({
+    required String householdId,
+    required CreateExpenseInput input,
+  }) async {
+    final row = await _client
+        .from('expenses')
+        .insert({
+          'household_id': householdId,
+          'payer_id': input.payerId,
+          'category_id': input.categoryId,
+          'amount': input.amount,
+          'description': input.description,
+          'date': input.date,
+          'receipt_url': null,
+        })
+        .select('*, expense_categories:category_id(name)')
+        .single();
+    final parsed = _parseExpense(Map<String, dynamic>.from(row));
+    if (parsed.categoryName == null && input.categoryName != null) {
+      return parsed.copyWith(categoryName: input.categoryName);
+    }
+    return parsed;
+  }
+
   static ExpenseModel _parseExpense(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     final category = map['expense_categories'];
