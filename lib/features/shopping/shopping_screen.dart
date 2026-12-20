@@ -373,6 +373,40 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                                           ),
                                         ),
                                       ],
+                                      IconButton(
+                                        key: Key('shopping_item_edit_${item.id}'),
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Editar ítem',
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 18,
+                                        ),
+                                        onPressed: () => showDialog<void>(
+                                          context: context,
+                                          builder: (_) =>
+                                              _ShoppingItemFormDialog(
+                                                initialItem: item,
+                                              ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        key: Key(
+                                          'shopping_item_delete_${item.id}',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Eliminar ítem',
+                                        icon: Icon(
+                                          Icons.delete_outline,
+                                          size: 18,
+                                          color: colors.error,
+                                        ),
+                                        onPressed: () => ref
+                                            .read(
+                                              shoppingControllerProvider
+                                                  .notifier,
+                                            )
+                                            .deleteItem(item),
+                                      ),
                                     ],
                                   ),
                                 );
@@ -392,7 +426,7 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
               key: const Key('add_shopping_item_button'),
               onPressed: () => showDialog<void>(
                 context: context,
-                builder: (_) => const _AddShoppingItemDialog(),
+                builder: (_) => const _ShoppingItemFormDialog(),
               ),
               child: const Icon(Icons.add),
             ),
@@ -553,23 +587,47 @@ class _ShoppingListFormDialogState
   }
 }
 
-class _AddShoppingItemDialog extends ConsumerStatefulWidget {
-  const _AddShoppingItemDialog();
+class _ShoppingItemFormDialog extends ConsumerStatefulWidget {
+  const _ShoppingItemFormDialog({this.initialItem});
+
+  final ShoppingItemModel? initialItem;
 
   @override
-  ConsumerState<_AddShoppingItemDialog> createState() =>
-      _AddShoppingItemDialogState();
+  ConsumerState<_ShoppingItemFormDialog> createState() =>
+      _ShoppingItemFormDialogState();
 }
 
-class _AddShoppingItemDialogState
-    extends ConsumerState<_AddShoppingItemDialog> {
+class _ShoppingItemFormDialogState
+    extends ConsumerState<_ShoppingItemFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _qtyController = TextEditingController(text: '1');
-  String _unit = shoppingUnits.first;
-  String _category = shoppingCategories.first;
+  late final TextEditingController _nameController;
+  late final TextEditingController _qtyController;
+  late String _unit;
+  late String _category;
   bool _submitting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.initialItem;
+    _nameController = TextEditingController(text: item?.itemName ?? '');
+    final rawQty = item?.quantity?.trim() ?? '';
+    if (rawQty.isEmpty) {
+      _qtyController = TextEditingController(text: '1');
+      _unit = shoppingUnits.first;
+    } else {
+      final parts = rawQty.split(RegExp(r'\s+'));
+      _qtyController = TextEditingController(text: parts.first);
+      final parsedUnit = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+      _unit = shoppingUnits.contains(parsedUnit)
+          ? parsedUnit
+          : shoppingUnits.first;
+    }
+    _category = shoppingCategories.contains(item?.category)
+        ? item!.category!
+        : shoppingCategories.first;
+  }
 
   @override
   void dispose() {
@@ -588,17 +646,19 @@ class _AddShoppingItemDialogState
 
     final rawQty = _qtyController.text.trim();
     final quantity = rawQty.isEmpty ? null : '$rawQty $_unit';
+    final input = CreateShoppingItemInput(
+      itemName: _nameController.text.trim(),
+      quantity: quantity,
+      category: _category,
+    );
 
     try {
-      await ref
-          .read(shoppingControllerProvider.notifier)
-          .addItem(
-            CreateShoppingItemInput(
-              itemName: _nameController.text.trim(),
-              quantity: quantity,
-              category: _category,
-            ),
-          );
+      final controller = ref.read(shoppingControllerProvider.notifier);
+      if (widget.initialItem == null) {
+        await controller.addItem(input);
+      } else {
+        await controller.updateItem(widget.initialItem!, input);
+      }
       if (mounted) {
         Navigator.of(context).pop();
       }
@@ -612,7 +672,9 @@ class _AddShoppingItemDialogState
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'No se pudo agregar el ítem';
+          _error = widget.initialItem == null
+              ? 'No se pudo agregar el ítem'
+              : 'No se pudo actualizar el ítem';
           _submitting = false;
         });
       }
@@ -621,8 +683,9 @@ class _AddShoppingItemDialogState
 
   @override
   Widget build(BuildContext context) {
+    final isEditing = widget.initialItem != null;
     return AlertDialog(
-      title: const Text('Agregar ítem'),
+      title: Text(isEditing ? 'Editar ítem' : 'Agregar ítem'),
       content: SizedBox(
         width: 320,
         child: SingleChildScrollView(
@@ -718,7 +781,7 @@ class _AddShoppingItemDialogState
         FilledButton(
           key: const Key('save_shopping_item_button'),
           onPressed: _submitting ? null : _submit,
-          child: const Text('Guardar'),
+          child: Text(isEditing ? 'Guardar cambios' : 'Guardar'),
         ),
       ],
     );
