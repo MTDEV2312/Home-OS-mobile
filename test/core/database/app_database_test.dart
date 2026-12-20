@@ -493,4 +493,154 @@ void main() {
     expect(remaining.single.entityId, 'srv-item-1');
     expect(remaining.single.operation, 'TOGGLE_PURCHASED');
   });
+
+  test('deletes cached shopping list with child items and cleans up queued sync operations in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertShoppingList(
+      CachedShoppingListsCompanion.insert(
+        id: 'local-list-1',
+        householdId: 'hh-1',
+        name: 'Borrar',
+      ),
+    );
+    await db.upsertShoppingList(
+      CachedShoppingListsCompanion.insert(
+        id: 'list-keep',
+        householdId: 'hh-1',
+        name: 'Mantener',
+      ),
+    );
+    await db.upsertShoppingList(
+      CachedShoppingListsCompanion.insert(
+        id: 'list-hh2',
+        householdId: 'hh-2',
+        name: 'Otro hogar',
+      ),
+    );
+
+    await db.upsertShoppingListItem(
+      CachedShoppingListItemsCompanion.insert(
+        id: 'local-item-1',
+        listId: 'local-list-1',
+        householdId: 'hh-1',
+        itemName: 'Leche',
+      ),
+    );
+    await db.upsertShoppingListItem(
+      CachedShoppingListItemsCompanion.insert(
+        id: 'local-item-2',
+        listId: 'local-list-1',
+        householdId: 'hh-1',
+        itemName: 'Pan',
+      ),
+    );
+    await db.upsertShoppingListItem(
+      CachedShoppingListItemsCompanion.insert(
+        id: 'item-keep',
+        listId: 'list-keep',
+        householdId: 'hh-1',
+        itemName: 'Café',
+      ),
+    );
+    await db.upsertShoppingListItem(
+      CachedShoppingListItemsCompanion.insert(
+        id: 'item-hh2',
+        listId: 'list-hh2',
+        householdId: 'hh-2',
+        itemName: 'Jabón',
+      ),
+    );
+
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list',
+        entityId: 'local-list-1',
+        operation: 'CREATE',
+        payload: '{"name":"Borrar"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list_item',
+        entityId: 'local-item-1',
+        operation: 'CREATE',
+        payload: '{"list_id":"local-list-1","item_name":"Leche"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list_item',
+        entityId: 'local-item-1',
+        operation: 'TOGGLE_PURCHASED',
+        payload: '{"is_purchased":true}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'shopping_list_item',
+        entityId: 'item-keep',
+        operation: 'TOGGLE_PURCHASED',
+        payload: '{"is_purchased":true}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'shopping_list',
+        entityId: 'local-list-1',
+        operation: 'CREATE',
+        payload: '{"name":"Otro"}',
+      ),
+    );
+
+    await db.deleteShoppingListItem(householdId: 'hh-1', itemId: 'local-item-2');
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-1')).map((i) => i.id).toSet(),
+      {'local-item-1', 'item-keep'},
+    );
+
+    await db.deletePendingSyncOperationsForShoppingList(
+      householdId: 'hh-1',
+      listId: 'local-list-1',
+    );
+    await db.deleteShoppingList(householdId: 'hh-1', listId: 'local-list-1');
+
+    expect(
+      (await db.getShoppingListsForHousehold('hh-1')).map((l) => l.id),
+      ['list-keep'],
+    );
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-1')).map((i) => i.id),
+      ['item-keep'],
+    );
+    expect(
+      (await db.getShoppingListsForHousehold('hh-2')).map((l) => l.id),
+      ['list-hh2'],
+    );
+    expect(
+      (await db.getShoppingItemsForHousehold('hh-2')).map((i) => i.id),
+      ['item-hh2'],
+    );
+
+    final hh1Ops = await db.getPendingSyncOperations(
+      'hh-1',
+      entityTypes: ['shopping_list', 'shopping_list_item'],
+    );
+    expect(hh1Ops.length, 1);
+    expect(hh1Ops.single.entityId, 'item-keep');
+    expect(hh1Ops.single.operation, 'TOGGLE_PURCHASED');
+
+    final hh2Ops = await db.getPendingSyncOperations(
+      'hh-2',
+      entityTypes: ['shopping_list', 'shopping_list_item'],
+    );
+    expect(hh2Ops.length, 1);
+    expect(hh2Ops.single.entityId, 'local-list-1');
+  });
 }
