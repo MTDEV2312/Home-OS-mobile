@@ -196,6 +196,17 @@ abstract class ShoppingGateway {
     required String itemId,
     required bool isPurchased,
   });
+
+  Future<ShoppingItemModel> updateShoppingItem({
+    required String householdId,
+    required String itemId,
+    required CreateShoppingItemInput input,
+  });
+
+  Future<void> deleteShoppingItem({
+    required String householdId,
+    required String itemId,
+  });
 }
 
 /// Safe empty default for unrelated widget tests.
@@ -247,6 +258,23 @@ class EmptyShoppingGateway implements ShoppingGateway {
     required String householdId,
     required String itemId,
     required bool isPurchased,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
+
+  @override
+  Future<ShoppingItemModel> updateShoppingItem({
+    required String householdId,
+    required String itemId,
+    required CreateShoppingItemInput input,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
+
+  @override
+  Future<void> deleteShoppingItem({
+    required String householdId,
+    required String itemId,
   }) {
     throw UnimplementedError('ShoppingGateway not configured');
   }

@@ -158,6 +158,45 @@ class SupabaseShoppingGateway implements ShoppingGateway {
     }
   }
 
+  @override
+  Future<ShoppingItemModel> updateShoppingItem({
+    required String householdId,
+    required String itemId,
+    required CreateShoppingItemInput input,
+  }) async {
+    try {
+      final row = await _client
+          .from('shopping_list_items')
+          .update({
+            'item_name': input.itemName,
+            'quantity': input.quantity,
+            'category': input.category,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', itemId)
+          .select()
+          .single();
+      return _parseItem(
+        Map<String, dynamic>.from(row),
+        householdId: householdId,
+      );
+    } on sb.PostgrestException catch (e) {
+      throw ShoppingFailure(e.message);
+    }
+  }
+
+  @override
+  Future<void> deleteShoppingItem({
+    required String householdId,
+    required String itemId,
+  }) async {
+    try {
+      await _client.from('shopping_list_items').delete().eq('id', itemId);
+    } on sb.PostgrestException catch (e) {
+      throw ShoppingFailure(e.message);
+    }
+  }
+
   static ShoppingListModel _parseList(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     final updatedAtRaw = map['updated_at'] as String?;
