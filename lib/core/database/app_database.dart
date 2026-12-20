@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:drift_flutter/drift_flutter.dart';
@@ -62,6 +64,37 @@ class CachedBudgets extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Cached shopping lists scoped by `household_id`.
+class CachedShoppingLists extends Table {
+  TextColumn get id => text()();
+  TextColumn get householdId => text()();
+  TextColumn get name => text()();
+  TextColumn get description => text().nullable()();
+  BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Cached shopping list items scoped by `household_id` and `list_id`.
+class CachedShoppingListItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get listId => text()();
+  TextColumn get householdId => text()();
+  TextColumn get addedBy => text().nullable()();
+  TextColumn get itemName => text()();
+  TextColumn get quantity => text().nullable()();
+  TextColumn get category => text().nullable()();
+  BoolColumn get isPurchased => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Generic FIFO offline mutation queue scoped by `household_id`.
 class PendingSyncOperations extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -80,6 +113,8 @@ class PendingSyncOperations extends Table {
     CachedTasks,
     CachedExpenses,
     CachedBudgets,
+    CachedShoppingLists,
+    CachedShoppingListItems,
     PendingSyncOperations,
   ],
 )
@@ -91,7 +126,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -102,6 +137,10 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(cachedTasks, cachedTasks.isRecurring);
         await m.addColumn(cachedTasks, cachedTasks.recurrenceRule);
         await m.createTable(pendingSyncOperations);
+      }
+      if (from < 3) {
+        await m.createTable(cachedShoppingLists);
+        await m.createTable(cachedShoppingListItems);
       }
     },
   );
@@ -205,12 +244,18 @@ class AppDatabase extends _$AppDatabase {
   Future<List<PendingSyncOperation>> getPendingSyncOperations(
     String householdId, {
     String? entityType,
+    List<String>? entityTypes,
   }) {
     final query = select(pendingSyncOperations)
       ..where((t) {
         final matchHousehold = t.householdId.equals(householdId);
-        if (entityType == null) return matchHousehold;
-        return matchHousehold & t.entityType.equals(entityType);
+        if (entityTypes != null) {
+          return matchHousehold & t.entityType.isIn(entityTypes);
+        }
+        if (entityType != null) {
+          return matchHousehold & t.entityType.equals(entityType);
+        }
+        return matchHousehold;
       })
       ..orderBy([(t) => OrderingTerm.asc(t.id)]);
     return query.get();
@@ -271,5 +316,113 @@ class AppDatabase extends _$AppDatabase {
     return (select(
       cachedBudgets,
     )..where((t) => t.householdId.equals(householdId))).get();
+  }
+
+  /// Replaces cached shopping lists and items for [householdId] atomically.
+  Future<void> replaceShoppingDataForHousehold({
+    required String householdId,
+    required List<CachedShoppingListsCompanion> lists,
+    required List<CachedShoppingListItemsCompanion> items,
+  }) {
+    return transaction(() async {
+      await (delete(
+        cachedShoppingListItems,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedShoppingLists,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await batch((b) {
+        if (lists.isNotEmpty) b.insertAll(cachedShoppingLists, lists);
+        if (items.isNotEmpty) b.insertAll(cachedShoppingListItems, items);
+      });
+    });
+  }
+
+  /// Inserts or updates a single shopping list row in the local cache.
+  Future<void> upsertShoppingList(CachedShoppingListsCompanion list) {
+    return into(cachedShoppingLists).insertOnConflictUpdate(list);
+  }
+
+  /// Inserts or updates a single shopping list item row in the local cache.
+  Future<void> upsertShoppingListItem(CachedShoppingListItemsCompanion item) {
+    return into(cachedShoppingListItems).insertOnConflictUpdate(item);
+  }
+
+  /// Returns cached shopping lists for [householdId] newest first.
+  Future<List<CachedShoppingList>> getShoppingListsForHousehold(
+    String householdId,
+  ) {
+    return (select(cachedShoppingLists)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+        .get();
+  }
+
+  /// Returns cached shopping list items for [householdId] oldest first.
+  Future<List<CachedShoppingListItem>> getShoppingItemsForHousehold(
+    String householdId,
+  ) {
+    return (select(cachedShoppingListItems)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .get();
+  }
+
+  /// Replaces a local shopping list ID and updates child items and queued ops.
+  Future<void> replaceShoppingListId({
+    required String householdId,
+    required String localListId,
+    required CachedShoppingListsCompanion syncedList,
+  }) {
+    final syncedListId = syncedList.id.value;
+    return transaction(() async {
+      await (delete(
+        cachedShoppingLists,
+      )..where((t) => t.id.equals(localListId))).go();
+      await into(cachedShoppingLists).insertOnConflictUpdate(syncedList);
+      await (update(cachedShoppingListItems)..where(
+            (t) =>
+                t.householdId.equals(householdId) &
+                t.listId.equals(localListId),
+          ))
+          .write(CachedShoppingListItemsCompanion(listId: Value(syncedListId)));
+      await remapPendingSyncEntityId(
+        householdId: householdId,
+        entityType: 'shopping_list',
+        fromEntityId: localListId,
+        toEntityId: syncedListId,
+      );
+      final itemOps = await getPendingSyncOperations(
+        householdId,
+        entityType: 'shopping_list_item',
+      );
+      for (final op in itemOps) {
+        final decoded = jsonDecode(op.payload);
+        if (decoded is Map && decoded['list_id'] == localListId) {
+          final updatedPayload = Map<String, dynamic>.from(decoded);
+          updatedPayload['list_id'] = syncedListId;
+          await (update(pendingSyncOperations)
+                ..where((t) => t.id.equals(op.id)))
+              .write(
+                PendingSyncOperationsCompanion(
+                  payload: Value(jsonEncode(updatedPayload)),
+                ),
+              );
+        }
+      }
+    });
+  }
+
+  /// Replaces a locally generated shopping item ID with its synced server row.
+  Future<void> replaceShoppingItemId({
+    required String localItemId,
+    required CachedShoppingListItemsCompanion syncedItem,
+  }) {
+    return transaction(() async {
+      await (delete(
+        cachedShoppingListItems,
+      )..where((t) => t.id.equals(localItemId))).go();
+      await into(cachedShoppingListItems).insertOnConflictUpdate(syncedItem);
+    });
   }
 }
