@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/shopping/shopping_controller.dart';
+import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Screen displaying shopping lists and items for the active household.
@@ -60,11 +61,23 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                     ref.read(shoppingControllerProvider.notifier).refresh(),
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
+                  children: [
                     Padding(
-                      padding: EdgeInsets.all(48),
+                      padding: const EdgeInsets.all(48),
                       child: Center(
-                        child: Text('No hay listas de compras'),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('No hay listas de compras'),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              key: const Key('new_shopping_list_button'),
+                              onPressed: _openNewListDialog,
+                              icon: const Icon(Icons.add),
+                              label: const Text('Crear primera lista'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -89,8 +102,14 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                                 .read(shoppingControllerProvider.notifier)
                                 .selectList(list.id),
                           ),
-                          if (list != lists.last) const SizedBox(width: 8),
+                          const SizedBox(width: 8),
                         ],
+                        ActionChip(
+                          key: const Key('new_shopping_list_button'),
+                          avatar: const Icon(Icons.add, size: 16),
+                          label: const Text('Nueva lista'),
+                          onPressed: _openNewListDialog,
+                        ),
                       ],
                     ),
                   ),
@@ -240,6 +259,112 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                 ],
               ),
       ),
+    );
+  }
+
+  void _openNewListDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => const _CreateShoppingListDialog(),
+    );
+  }
+}
+
+class _CreateShoppingListDialog extends ConsumerStatefulWidget {
+  const _CreateShoppingListDialog();
+
+  @override
+  ConsumerState<_CreateShoppingListDialog> createState() =>
+      _CreateShoppingListDialogState();
+}
+
+class _CreateShoppingListDialogState
+    extends ConsumerState<_CreateShoppingListDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      await ref
+          .read(shoppingControllerProvider.notifier)
+          .createList(_nameController.text.trim());
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } on ShoppingFailure catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _submitting = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'No se pudo crear la lista';
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Nueva lista'),
+      content: SizedBox(
+        width: 320,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                key: const Key('shopping_list_name_field'),
+                controller: _nameController,
+                decoration: const InputDecoration(labelText: 'Nombre'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'El nombre es requerido'
+                    : null,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('save_shopping_list_button'),
+          onPressed: _submitting ? null : _submit,
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }
