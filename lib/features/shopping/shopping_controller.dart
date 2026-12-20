@@ -107,6 +107,36 @@ class ShoppingController extends Notifier<ShoppingState> {
     state = state.copyWith(activeListId: listId);
   }
 
+  /// Creates a shopping list online, caches it in SQLite, and selects it.
+  Future<void> createList(String name) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const ShoppingFailure('No hay un hogar activo');
+    }
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ShoppingFailure('El nombre es requerido');
+    }
+
+    final created = await ref
+        .read(shoppingGatewayProvider)
+        .createShoppingList(householdId: householdId, name: trimmed);
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertShoppingList(_listToCompanion(householdId, created));
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        lists: [created, ...state.lists],
+        activeListId: created.id,
+      );
+    }
+  }
+
   /// Reloads shopping lists and items for the active household.
   Future<void> refresh() async {
     final householdId = ref

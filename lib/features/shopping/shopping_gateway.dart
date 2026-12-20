@@ -140,6 +140,11 @@ class ShoppingData {
 /// Contract for household shopping queries and mutations.
 abstract class ShoppingGateway {
   Future<ShoppingData> getShoppingData(String householdId);
+
+  Future<ShoppingListModel> createShoppingList({
+    required String householdId,
+    required String name,
+  });
 }
 
 /// Safe empty default for unrelated widget tests.
@@ -149,6 +154,14 @@ class EmptyShoppingGateway implements ShoppingGateway {
   @override
   Future<ShoppingData> getShoppingData(String householdId) async =>
       const ShoppingData();
+
+  @override
+  Future<ShoppingListModel> createShoppingList({
+    required String householdId,
+    required String name,
+  }) {
+    throw UnimplementedError('ShoppingGateway not configured');
+  }
 }
 
 /// Provides the active [ShoppingGateway] implementation.
