@@ -399,6 +399,79 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
+  /// Updates an existing shopping item online and updates the SQLite cache.
+  Future<void> updateItem(
+    ShoppingItemModel item,
+    CreateShoppingItemInput input,
+  ) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const ShoppingFailure('No hay un hogar activo');
+    }
+    final trimmed = input.itemName.trim();
+    if (trimmed.isEmpty) {
+      throw const ShoppingFailure('El producto es requerido');
+    }
+
+    final normalized = CreateShoppingItemInput(
+      itemName: trimmed,
+      quantity: input.quantity,
+      category: input.category,
+    );
+    final updated = await ref
+        .read(shoppingGatewayProvider)
+        .updateShoppingItem(
+          householdId: householdId,
+          itemId: item.id,
+          input: normalized,
+        );
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.upsertShoppingListItem(_itemToCompanion(householdId, updated));
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        items: [
+          for (final i in state.items)
+            if (i.id == updated.id) updated else i,
+        ],
+      );
+    }
+  }
+
+  /// Deletes a shopping item online and removes it from the SQLite cache.
+  Future<void> deleteItem(ShoppingItemModel item) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) return;
+
+    await ref
+        .read(shoppingGatewayProvider)
+        .deleteShoppingItem(householdId: householdId, itemId: item.id);
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await db.deleteShoppingListItem(
+        householdId: householdId,
+        itemId: item.id,
+      );
+    }
+    if (!_disposed) {
+      state = state.copyWith(
+        items: [
+          for (final i in state.items)
+            if (i.id != item.id) i,
+        ],
+      );
+    }
+  }
+
   /// Toggles an item's purchased status online or queues offline.
   Future<void> toggleItemPurchased(ShoppingItemModel item) async {
     final householdId = ref
