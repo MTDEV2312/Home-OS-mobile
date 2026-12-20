@@ -836,4 +836,196 @@ void main() {
       ['cat-hh2'],
     );
   });
+
+  test('deletes cached expense, upserts monthly budget, and cleans up queued sync operations in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertExpense(
+      CachedExpensesCompanion.insert(
+        id: 'local-exp-1',
+        householdId: 'hh-1',
+        description: 'Borrar',
+        amount: 25.0,
+        date: '2026-12-20T12:00:00.000Z',
+      ),
+    );
+    await db.upsertExpense(
+      CachedExpensesCompanion.insert(
+        id: 'exp-keep',
+        householdId: 'hh-1',
+        description: 'Mantener',
+        amount: 80.0,
+        date: '2026-12-19T12:00:00.000Z',
+      ),
+    );
+    await db.upsertExpense(
+      CachedExpensesCompanion.insert(
+        id: 'exp-hh2',
+        householdId: 'hh-2',
+        description: 'Otro hogar',
+        amount: 40.0,
+        date: '2026-12-18T12:00:00.000Z',
+      ),
+    );
+
+    await db.replaceExpensesDataForHousehold(
+      householdId: 'hh-1',
+      expenses: [
+        CachedExpensesCompanion.insert(
+          id: 'local-exp-1',
+          householdId: 'hh-1',
+          description: 'Borrar',
+          amount: 25.0,
+          date: '2026-12-20T12:00:00.000Z',
+        ),
+        CachedExpensesCompanion.insert(
+          id: 'exp-keep',
+          householdId: 'hh-1',
+          description: 'Mantener',
+          amount: 80.0,
+          date: '2026-12-19T12:00:00.000Z',
+        ),
+      ],
+      budgets: [
+        CachedBudgetsCompanion.insert(
+          id: 'bud-1',
+          householdId: 'hh-1',
+          amount: 1000.0,
+          period: 'MONTHLY',
+          startDate: '2026-12-01',
+        ),
+      ],
+      categories: const [],
+    );
+    await db.replaceExpensesDataForHousehold(
+      householdId: 'hh-2',
+      expenses: [
+        CachedExpensesCompanion.insert(
+          id: 'exp-hh2',
+          householdId: 'hh-2',
+          description: 'Otro hogar',
+          amount: 40.0,
+          date: '2026-12-18T12:00:00.000Z',
+        ),
+      ],
+      budgets: [
+        CachedBudgetsCompanion.insert(
+          id: 'bud-hh2',
+          householdId: 'hh-2',
+          amount: 400.0,
+          period: 'MONTHLY',
+          startDate: '2026-12-01',
+        ),
+      ],
+      categories: const [],
+    );
+
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'expense',
+        entityId: 'local-exp-1',
+        operation: 'CREATE',
+        payload: '{"description":"Borrar"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'expense',
+        entityId: 'local-exp-1',
+        operation: 'UPDATE',
+        payload: '{"description":"Editada"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'expense',
+        entityId: 'exp-keep',
+        operation: 'UPDATE',
+        payload: '{"description":"Actualizada"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'budget',
+        entityId: '2026-12',
+        operation: 'SET_MONTHLY_BUDGET',
+        payload: '{"year":2026,"month":12,"amount":1500}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'expense',
+        entityId: 'local-exp-1',
+        operation: 'CREATE',
+        payload: '{"description":"Otro hogar"}',
+      ),
+    );
+
+    await db.deleteExpense(householdId: 'hh-1', expenseId: 'local-exp-1');
+    await db.deletePendingSyncOperationsForEntity(
+      householdId: 'hh-1',
+      entityType: 'expense',
+      entityId: 'local-exp-1',
+    );
+
+    expect((await db.getExpensesForHousehold('hh-1')).map((e) => e.id), [
+      'exp-keep',
+    ]);
+    expect((await db.getExpensesForHousehold('hh-2')).map((e) => e.id), [
+      'exp-hh2',
+    ]);
+
+    final hh1Ops = await db.getPendingSyncOperations(
+      'hh-1',
+      entityTypes: ['expense', 'budget'],
+    );
+    expect(
+      hh1Ops.map((o) => (o.entityType, o.entityId, o.operation)).toList(),
+      [
+        ('expense', 'exp-keep', 'UPDATE'),
+        ('budget', '2026-12', 'SET_MONTHLY_BUDGET'),
+      ],
+    );
+    expect(
+      (await db.getPendingSyncOperations('hh-2', entityType: 'expense')).length,
+      1,
+    );
+
+    await db.upsertBudget(
+      CachedBudgetsCompanion.insert(
+        id: 'bud-1',
+        householdId: 'hh-1',
+        amount: 1500.0,
+        period: 'MONTHLY',
+        startDate: '2026-12-01',
+      ),
+    );
+    await db.upsertBudget(
+      CachedBudgetsCompanion.insert(
+        id: 'local-budget-2026-11',
+        householdId: 'hh-1',
+        amount: 800.0,
+        period: 'MONTHLY',
+        startDate: '2026-11-01',
+      ),
+    );
+
+    final hh1Budgets = await db.getBudgetsForHousehold('hh-1');
+    expect(hh1Budgets.length, 2);
+    expect(hh1Budgets.firstWhere((b) => b.id == 'bud-1').amount, 1500.0);
+    expect(
+      hh1Budgets.firstWhere((b) => b.id == 'local-budget-2026-11').amount,
+      800.0,
+    );
+
+    final hh2Budgets = await db.getBudgetsForHousehold('hh-2');
+    expect(hh2Budgets.map((b) => b.id), ['bud-hh2']);
+    expect(hh2Budgets.single.amount, 400.0);
+  });
 }
