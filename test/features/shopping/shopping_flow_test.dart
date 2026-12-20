@@ -820,4 +820,210 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'syncs queued offline shopping lists, child items, and purchased toggles automatically on reconnect without duplicating records',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-1',
+          householdId: 'hh-1',
+          name: 'Supermercado',
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-1',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Leche',
+          quantity: const Value('1 litros'),
+          category: const Value('Supermercado'),
+          isPurchased: const Value(false),
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway(
+        listsByHousehold: const {
+          'hh-1': [
+            ShoppingListModel(
+              id: 'list-1',
+              householdId: 'hh-1',
+              name: 'Supermercado',
+            ),
+          ],
+        },
+        itemsByHousehold: const {
+          'hh-1': [
+            ShoppingItemModel(
+              id: 'item-1',
+              listId: 'list-1',
+              householdId: 'hh-1',
+              itemName: 'Leche',
+              quantity: '1 litros',
+              category: 'Supermercado',
+              isPurchased: false,
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('shopping_item_toggle_item-1')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('new_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Farmacia',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('add_shopping_item_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Alcohol',
+      );
+      await tester.tap(find.byKey(const Key('shopping_item_category_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Farmacia').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+
+      final localItemId = (await db.getShoppingItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.itemName == 'Alcohol')
+          .id;
+      await tester.tap(
+        find.byKey(Key('shopping_item_toggle_$localItemId')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 0);
+      expect(shoppingGateway.addItemCalls, 0);
+      expect(shoppingGateway.toggleCalls, 0);
+      expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 1);
+      expect(shoppingGateway.addItemCalls, 1);
+      expect(shoppingGateway.toggleCalls, 2);
+      expect(
+        find.byKey(const Key('shopping_pending_sync_banner')),
+        findsNothing,
+      );
+      expect(
+        await db.getPendingSyncOperations(
+          'hh-1',
+          entityTypes: ['shopping_list', 'shopping_list_item'],
+        ),
+        isEmpty,
+      );
+
+      final remote = await shoppingGateway.getShoppingData('hh-1');
+      expect(remote.lists.map((l) => l.id).toSet(), {'list-1', 'srv-list-1'});
+      expect(remote.items.length, 2);
+      expect(
+        remote.items.firstWhere((i) => i.id == 'item-1').isPurchased,
+        true,
+      );
+      final syncedItem = remote.items.firstWhere(
+        (i) => i.itemName == 'Alcohol',
+      );
+      expect(syncedItem.id, 'srv-item-1');
+      expect(syncedItem.listId, 'srv-list-1');
+      expect(syncedItem.isPurchased, true);
+
+      final cachedLists = await db.getShoppingListsForHousehold('hh-1');
+      expect(cachedLists.map((l) => l.id).toSet(), {'list-1', 'srv-list-1'});
+
+      final cachedItems = await db.getShoppingItemsForHousehold('hh-1');
+      expect(cachedItems.map((i) => i.id).toSet(), {'item-1', 'srv-item-1'});
+      expect(
+        cachedItems.firstWhere((i) => i.id == 'srv-item-1').listId,
+        'srv-list-1',
+      );
+      expect(cachedItems.every((i) => i.isPurchased), true);
+
+      expect(find.text('Farmacia (1/1)'), findsOneWidget);
+      expect(find.text('Alcohol'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('1/1 comprados'),
+        ),
+        findsOneWidget,
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      expect(shoppingGateway.createListCalls, 1);
+      expect(shoppingGateway.addItemCalls, 1);
+      expect(shoppingGateway.toggleCalls, 2);
+    },
+  );
 }
