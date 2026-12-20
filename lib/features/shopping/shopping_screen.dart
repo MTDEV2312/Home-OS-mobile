@@ -193,6 +193,19 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                                   ),
                                   child: Row(
                                     children: [
+                                      Checkbox(
+                                        key: Key(
+                                          'shopping_item_toggle_${item.id}',
+                                        ),
+                                        value: item.isPurchased,
+                                        onChanged: (_) => ref
+                                            .read(
+                                              shoppingControllerProvider
+                                                  .notifier,
+                                            )
+                                            .toggleItemPurchased(item),
+                                      ),
+                                      const SizedBox(width: 4),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
@@ -259,6 +272,16 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                 ],
               ),
       ),
+      floatingActionButton: activeList == null
+          ? null
+          : FloatingActionButton(
+              key: const Key('add_shopping_item_button'),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => const _AddShoppingItemDialog(),
+              ),
+              child: const Icon(Icons.add),
+            ),
     );
   }
 
@@ -361,6 +384,178 @@ class _CreateShoppingListDialogState
         ),
         FilledButton(
           key: const Key('save_shopping_list_button'),
+          onPressed: _submitting ? null : _submit,
+          child: const Text('Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddShoppingItemDialog extends ConsumerStatefulWidget {
+  const _AddShoppingItemDialog();
+
+  @override
+  ConsumerState<_AddShoppingItemDialog> createState() =>
+      _AddShoppingItemDialogState();
+}
+
+class _AddShoppingItemDialogState
+    extends ConsumerState<_AddShoppingItemDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _qtyController = TextEditingController(text: '1');
+  String _unit = shoppingUnits.first;
+  String _category = shoppingCategories.first;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _qtyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    final rawQty = _qtyController.text.trim();
+    final quantity = rawQty.isEmpty ? null : '$rawQty $_unit';
+
+    try {
+      await ref
+          .read(shoppingControllerProvider.notifier)
+          .addItem(
+            CreateShoppingItemInput(
+              itemName: _nameController.text.trim(),
+              quantity: quantity,
+              category: _category,
+            ),
+          );
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } on ShoppingFailure catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _submitting = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'No se pudo agregar el ítem';
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Agregar ítem'),
+      content: SizedBox(
+        width: 320,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  key: const Key('shopping_item_name_field'),
+                  controller: _nameController,
+                  decoration: const InputDecoration(labelText: 'Producto'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'El producto es requerido'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('shopping_item_qty_field'),
+                        controller: _qtyController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Cantidad',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('shopping_item_unit_field'),
+                        isExpanded: true,
+                        initialValue: _unit,
+                        decoration: const InputDecoration(labelText: 'Unidad'),
+                        items: [
+                          for (final unit in shoppingUnits)
+                            DropdownMenuItem(value: unit, child: Text(unit)),
+                        ],
+                        onChanged: _submitting
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() => _unit = value);
+                                }
+                              },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: const Key('shopping_item_category_field'),
+                  isExpanded: true,
+                  initialValue: _category,
+                  decoration: const InputDecoration(labelText: 'Categoría'),
+                  items: [
+                    for (final category in shoppingCategories)
+                      DropdownMenuItem(value: category, child: Text(category)),
+                  ],
+                  onChanged: _submitting
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _category = value);
+                          }
+                        },
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('save_shopping_item_button'),
           onPressed: _submitting ? null : _submit,
           child: const Text('Guardar'),
         ),
