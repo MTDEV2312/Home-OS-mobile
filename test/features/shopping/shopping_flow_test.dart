@@ -125,6 +125,7 @@ class FakeShoppingGateway implements ShoppingGateway {
 
   final Map<String, List<ShoppingListModel>> _listsByHousehold;
   final Map<String, List<ShoppingItemModel>> _itemsByHousehold;
+  int createListCalls = 0;
 
   @override
   Future<ShoppingData> getShoppingData(String householdId) async {
@@ -132,6 +133,21 @@ class FakeShoppingGateway implements ShoppingGateway {
       lists: List.of(_listsByHousehold[householdId] ?? const []),
       items: List.of(_itemsByHousehold[householdId] ?? const []),
     );
+  }
+
+  @override
+  Future<ShoppingListModel> createShoppingList({
+    required String householdId,
+    required String name,
+  }) async {
+    createListCalls++;
+    final list = ShoppingListModel(
+      id: 'srv-list-$createListCalls',
+      householdId: householdId,
+      name: name,
+    );
+    _listsByHousehold.putIfAbsent(householdId, () => []).insert(0, list);
+    return list;
   }
 
   void removeItemExternally(String householdId, String itemId) {
@@ -314,6 +330,121 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'creates a new shopping list online, validates required name, and selects it',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway();
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No hay listas de compras'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('new_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('El nombre es requerido'), findsOneWidget);
+      expect(shoppingGateway.createListCalls, 0);
+
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Verdulería',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 1);
+      expect(find.text('Verdulería (0/0)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('Verdulería'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('0/0 comprados'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        (await db.getShoppingListsForHousehold('hh-1')).single.name,
+        'Verdulería',
+      );
+
+      await tester.tap(find.byKey(const Key('new_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Limpieza',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 2);
+      expect(find.text('Limpieza (0/0)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shopping_list_progress')),
+          matching: find.text('Limpieza'),
+        ),
+        findsOneWidget,
+      );
+      expect((await db.getShoppingListsForHousehold('hh-1')).length, 2);
     },
   );
 }
