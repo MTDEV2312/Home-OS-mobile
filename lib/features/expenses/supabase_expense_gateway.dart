@@ -68,6 +68,89 @@ class SupabaseExpenseGateway implements ExpenseGateway {
     return parsed;
   }
 
+  @override
+  Future<ExpenseModel> updateExpense({
+    required String householdId,
+    required String expenseId,
+    required CreateExpenseInput input,
+  }) async {
+    final row = await _client
+        .from('expenses')
+        .update({
+          'payer_id': input.payerId,
+          'category_id': input.categoryId,
+          'amount': input.amount,
+          'description': input.description,
+          'date': input.date,
+        })
+        .eq('household_id', householdId)
+        .eq('id', expenseId)
+        .select('*, expense_categories:category_id(name)')
+        .single();
+    final parsed = _parseExpense(Map<String, dynamic>.from(row));
+    if (parsed.categoryName == null && input.categoryName != null) {
+      return parsed.copyWith(categoryName: input.categoryName);
+    }
+    return parsed;
+  }
+
+  @override
+  Future<void> deleteExpense({
+    required String householdId,
+    required String expenseId,
+  }) async {
+    await _client
+        .from('expenses')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('id', expenseId);
+  }
+
+  @override
+  Future<ExpenseBudgetModel> setMonthlyBudget({
+    required String householdId,
+    required double amount,
+    required int year,
+    required int month,
+  }) async {
+    final monthPrefix = '$year-${month.toString().padLeft(2, '0')}';
+    final startDate = '$monthPrefix-01';
+    final existingRows = await _client
+        .from('budgets')
+        .select('*')
+        .eq('household_id', householdId);
+    String? existingId;
+    for (final raw in existingRows as List<dynamic>) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      final period = (map['period'] ?? '') as String;
+      final rowStart = (map['start_date'] ?? '') as String;
+      if (period == 'MONTHLY' && rowStart.startsWith(monthPrefix)) {
+        existingId = map['id'] as String;
+        break;
+      }
+    }
+    final row = existingId != null
+        ? await _client
+              .from('budgets')
+              .update({'amount': amount})
+              .eq('household_id', householdId)
+              .eq('id', existingId)
+              .select()
+              .single()
+        : await _client
+              .from('budgets')
+              .insert({
+                'household_id': householdId,
+                'amount': amount,
+                'period': 'MONTHLY',
+                'start_date': startDate,
+                'category_id': null,
+              })
+              .select()
+              .single();
+    return _parseBudget(Map<String, dynamic>.from(row));
+  }
+
   static ExpenseModel _parseExpense(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     final category = map['expense_categories'];

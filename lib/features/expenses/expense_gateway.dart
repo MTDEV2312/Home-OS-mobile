@@ -152,6 +152,24 @@ abstract class ExpenseGateway {
     required String householdId,
     required CreateExpenseInput input,
   });
+
+  Future<ExpenseModel> updateExpense({
+    required String householdId,
+    required String expenseId,
+    required CreateExpenseInput input,
+  });
+
+  Future<void> deleteExpense({
+    required String householdId,
+    required String expenseId,
+  });
+
+  Future<ExpenseBudgetModel> setMonthlyBudget({
+    required String householdId,
+    required double amount,
+    required int year,
+    required int month,
+  });
 }
 
 /// Safe empty gateway default for unrelated widget tests.
@@ -167,6 +185,33 @@ class EmptyExpenseGateway implements ExpenseGateway {
   Future<ExpenseModel> createExpense({
     required String householdId,
     required CreateExpenseInput input,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<ExpenseModel> updateExpense({
+    required String householdId,
+    required String expenseId,
+    required CreateExpenseInput input,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> deleteExpense({
+    required String householdId,
+    required String expenseId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<ExpenseBudgetModel> setMonthlyBudget({
+    required String householdId,
+    required double amount,
+    required int year,
+    required int month,
   }) async {
     throw UnimplementedError();
   }
