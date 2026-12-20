@@ -1,0 +1,157 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Shopping operation error with a user-facing message.
+class ShoppingFailure implements Exception {
+  const ShoppingFailure(this.message);
+
+  final String message;
+}
+
+/// Categories matching HomeOS web shopping screen.
+const shoppingCategories = <String>[
+  'Supermercado',
+  'Verdulería',
+  'Carnicería',
+  'Limpieza',
+  'Farmacia',
+  'Ferretería',
+  'Otros',
+];
+
+const Object _unset = Object();
+
+/// Shopping list entity mirrored from Supabase `shopping_lists` table.
+class ShoppingListModel {
+  const ShoppingListModel({
+    required this.id,
+    required this.householdId,
+    required this.name,
+    this.description,
+    this.isArchived = false,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String householdId;
+  final String name;
+  final String? description;
+  final bool isArchived;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  ShoppingListModel copyWith({
+    String? id,
+    String? name,
+    Object? description = _unset,
+    bool? isArchived,
+    Object? createdAt = _unset,
+    Object? updatedAt = _unset,
+  }) {
+    return ShoppingListModel(
+      id: id ?? this.id,
+      householdId: householdId,
+      name: name ?? this.name,
+      description: identical(description, _unset)
+          ? this.description
+          : description as String?,
+      isArchived: isArchived ?? this.isArchived,
+      createdAt: identical(createdAt, _unset)
+          ? this.createdAt
+          : createdAt as DateTime?,
+      updatedAt: identical(updatedAt, _unset)
+          ? this.updatedAt
+          : updatedAt as DateTime?,
+    );
+  }
+}
+
+/// Shopping list item entity mirrored from Supabase `shopping_list_items` table.
+class ShoppingItemModel {
+  const ShoppingItemModel({
+    required this.id,
+    required this.listId,
+    required this.householdId,
+    this.addedBy,
+    required this.itemName,
+    this.quantity,
+    this.category,
+    this.isPurchased = false,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String listId;
+  final String householdId;
+  final String? addedBy;
+  final String itemName;
+  final String? quantity;
+  final String? category;
+  final bool isPurchased;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  ShoppingItemModel copyWith({
+    String? id,
+    String? listId,
+    Object? addedBy = _unset,
+    String? itemName,
+    Object? quantity = _unset,
+    Object? category = _unset,
+    bool? isPurchased,
+    Object? createdAt = _unset,
+    Object? updatedAt = _unset,
+  }) {
+    return ShoppingItemModel(
+      id: id ?? this.id,
+      listId: listId ?? this.listId,
+      householdId: householdId,
+      addedBy: identical(addedBy, _unset) ? this.addedBy : addedBy as String?,
+      itemName: itemName ?? this.itemName,
+      quantity: identical(quantity, _unset)
+          ? this.quantity
+          : quantity as String?,
+      category: identical(category, _unset)
+          ? this.category
+          : category as String?,
+      isPurchased: isPurchased ?? this.isPurchased,
+      createdAt: identical(createdAt, _unset)
+          ? this.createdAt
+          : createdAt as DateTime?,
+      updatedAt: identical(updatedAt, _unset)
+          ? this.updatedAt
+          : updatedAt as DateTime?,
+    );
+  }
+}
+
+/// Combined lists and items payload for a household.
+class ShoppingData {
+  const ShoppingData({
+    this.lists = const [],
+    this.items = const [],
+  });
+
+  final List<ShoppingListModel> lists;
+  final List<ShoppingItemModel> items;
+}
+
+/// Contract for household shopping queries and mutations.
+abstract class ShoppingGateway {
+  Future<ShoppingData> getShoppingData(String householdId);
+}
+
+/// Safe empty default for unrelated widget tests.
+class EmptyShoppingGateway implements ShoppingGateway {
+  const EmptyShoppingGateway();
+
+  @override
+  Future<ShoppingData> getShoppingData(String householdId) async =>
+      const ShoppingData();
+}
+
+/// Provides the active [ShoppingGateway] implementation.
+final shoppingGatewayProvider = Provider<ShoppingGateway>(
+  (ref) => const EmptyShoppingGateway(),
+);
