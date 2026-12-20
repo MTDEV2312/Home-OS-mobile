@@ -1,0 +1,447 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeAuthGateway implements AuthGateway {
+  FakeAuthGateway({AuthUser? initialUser}) : _currentUser = initialUser;
+
+  AuthUser? _currentUser;
+  final _controller = StreamController<AuthUser?>.broadcast();
+
+  @override
+  AuthUser? get currentUser => _currentUser;
+
+  @override
+  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
+
+  @override
+  Future<void> signIn({
+    required String email,
+    required String password,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+    _controller.add(null);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeHouseholdGateway implements HouseholdGateway {
+  FakeHouseholdGateway({List<UserHousehold> households = const []})
+    : _households = List.of(households);
+
+  final List<UserHousehold> _households;
+
+  @override
+  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
+    return List.of(_households);
+  }
+
+  @override
+  Future<UserHousehold> createHousehold({
+    required String name,
+    required String userId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
+    String householdId,
+  ) async {
+    return const [];
+  }
+
+  @override
+  Future<void> updateMemberRole({
+    required String householdId,
+    required String userId,
+    required HouseholdRole newRole,
+  }) async {}
+
+  @override
+  Future<void> removeMember({
+    required String householdId,
+    required String userId,
+  }) async {}
+}
+
+class FakeDashboardGateway implements DashboardGateway {
+  const FakeDashboardGateway();
+
+  @override
+  Future<DashboardSnapshot> fetchDashboard(String householdId) async {
+    return const DashboardSnapshot();
+  }
+}
+
+class FakeConnectivityMonitor implements ConnectivityMonitor {
+  FakeConnectivityMonitor({this.online = true});
+
+  bool online;
+  final _controller = StreamController<bool>.broadcast();
+
+  @override
+  Future<bool> isOnline() async => online;
+
+  @override
+  Stream<bool> get onStatusChange => _controller.stream;
+
+  void setOnline(bool value) {
+    online = value;
+    _controller.add(value);
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+class FakeExpenseGateway implements ExpenseGateway {
+  FakeExpenseGateway({
+    Map<String, List<ExpenseModel>> expensesByHousehold = const {},
+    Map<String, List<ExpenseBudgetModel>> budgetsByHousehold = const {},
+    Map<String, List<ExpenseCategoryModel>> categoriesByHousehold = const {},
+  }) : _expensesByHousehold = {
+         for (final e in expensesByHousehold.entries) e.key: List.of(e.value),
+       },
+       _budgetsByHousehold = {
+         for (final e in budgetsByHousehold.entries) e.key: List.of(e.value),
+       },
+       _categoriesByHousehold = {
+         for (final e in categoriesByHousehold.entries) e.key: List.of(e.value),
+       };
+
+  final Map<String, List<ExpenseModel>> _expensesByHousehold;
+  final Map<String, List<ExpenseBudgetModel>> _budgetsByHousehold;
+  final Map<String, List<ExpenseCategoryModel>> _categoriesByHousehold;
+
+  @override
+  Future<ExpensesData> getExpensesData(String householdId) async {
+    final expenses =
+        List<ExpenseModel>.of(_expensesByHousehold[householdId] ?? const [])
+          ..sort((a, b) => b.date.compareTo(a.date));
+    final categories =
+        List<ExpenseCategoryModel>.of(
+          _categoriesByHousehold[householdId] ?? const [],
+        )..sort((a, b) => a.name.compareTo(b.name));
+    return ExpensesData(
+      expenses: expenses,
+      budgets: List.of(_budgetsByHousehold[householdId] ?? const []),
+      categories: categories,
+    );
+  }
+
+  void removeExpenseExternally(String householdId, String expenseId) {
+    _expensesByHousehold[householdId]?.removeWhere((e) => e.id == expenseId);
+  }
+
+  void addExpenseExternally(ExpenseModel expense) {
+    _expensesByHousehold
+        .putIfAbsent(expense.householdId, () => [])
+        .add(expense);
+  }
+}
+
+void main() {
+  testWidgets(
+    'navigates to expenses screen, displays monthly summary and expenses, switches months, and refreshes external changes',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway(
+        budgetsByHousehold: const {
+          'hh-1': [
+            ExpenseBudgetModel(
+              id: 'bud-1',
+              householdId: 'hh-1',
+              amount: 1000,
+              period: 'MONTHLY',
+              startDate: '2026-12-01',
+            ),
+          ],
+        },
+        categoriesByHousehold: const {
+          'hh-1': [
+            ExpenseCategoryModel(
+              id: 'cat-1',
+              householdId: 'hh-1',
+              name: 'Alimentación',
+            ),
+            ExpenseCategoryModel(
+              id: 'cat-2',
+              householdId: 'hh-1',
+              name: 'Servicios',
+            ),
+            ExpenseCategoryModel(
+              id: 'cat-3',
+              householdId: 'hh-1',
+              name: 'Salud',
+            ),
+          ],
+        },
+        expensesByHousehold: const {
+          'hh-1': [
+            ExpenseModel(
+              id: 'exp-1',
+              householdId: 'hh-1',
+              description: 'Supermercado',
+              amount: 310,
+              date: '2026-12-18T12:00:00.000Z',
+              categoryId: 'cat-1',
+              categoryName: 'Alimentación',
+              payerId: 'user-1',
+            ),
+            ExpenseModel(
+              id: 'exp-2',
+              householdId: 'hh-1',
+              description: 'Internet',
+              amount: 90,
+              date: '2026-12-10T12:00:00.000Z',
+              categoryId: 'cat-2',
+              categoryName: 'Servicios',
+              payerId: 'user-1',
+            ),
+            ExpenseModel(
+              id: 'exp-3',
+              householdId: 'hh-1',
+              description: 'Luz',
+              amount: 150,
+              date: '2026-11-12T12:00:00.000Z',
+              categoryId: 'cat-2',
+              categoryName: 'Servicios',
+              payerId: 'user-1',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('expenses_screen')), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('expenses_period_label')))
+            .data,
+        'Diciembre 2026',
+      );
+      expect(
+        find.byKey(const Key('expenses_current_month_button')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_budget')),
+          matching: find.text('\$ 1000'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 400'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_available')),
+          matching: find.text('\$ 600'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_daily_avg')),
+          matching: find.text('\$ 13'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_budget_progress')),
+          matching: find.text('40% utilizado'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Supermercado'), findsOneWidget);
+      expect(find.text('Internet'), findsOneWidget);
+      expect(find.text('Luz'), findsNothing);
+
+      expect((await db.getExpensesForHousehold('hh-1')).length, 3);
+      expect((await db.getBudgetsForHousehold('hh-1')).length, 1);
+      expect((await db.getExpenseCategoriesForHousehold('hh-1')).length, 3);
+
+      await tester.tap(find.byKey(const Key('expenses_prev_month_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('expenses_period_label')))
+            .data,
+        'Noviembre 2026',
+      );
+      expect(
+        find.byKey(const Key('expenses_current_month_button')),
+        findsOneWidget,
+      );
+      expect(find.text('Luz'), findsOneWidget);
+      expect(find.text('Supermercado'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 150'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_available')),
+          matching: find.text('\$ 850'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_daily_avg')),
+          matching: find.text('\$ 5'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_budget_progress')),
+          matching: find.text('15% utilizado'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('expenses_current_month_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('expenses_period_label')))
+            .data,
+        'Diciembre 2026',
+      );
+      expect(find.text('Supermercado'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('expenses_next_month_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('expenses_period_label')))
+            .data,
+        'Enero 2027',
+      );
+      expect(find.text('No hay gastos en Enero 2027'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('expenses_current_month_button')));
+      await tester.pumpAndSettle();
+
+      expenseGateway.removeExpenseExternally('hh-1', 'exp-2');
+      await tester.tap(find.byKey(const Key('expenses_refresh_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Internet'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 310'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expenseGateway.addExpenseExternally(
+        const ExpenseModel(
+          id: 'exp-4',
+          householdId: 'hh-1',
+          description: 'Farmacia',
+          amount: 100,
+          date: '2026-12-19T12:00:00.000Z',
+          categoryId: 'cat-3',
+          categoryName: 'Salud',
+          payerId: 'user-1',
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Farmacia'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 410'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+}
