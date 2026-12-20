@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
@@ -649,6 +650,173 @@ void main() {
       expect(
         (await db.getShoppingItemsForHousehold('hh-1')).single.isPurchased,
         false,
+      );
+    },
+  );
+
+  testWidgets(
+    'creates lists, adds items, and toggles purchased status offline with local persistence and pending sync indicator',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.upsertShoppingList(
+        CachedShoppingListsCompanion.insert(
+          id: 'list-1',
+          householdId: 'hh-1',
+          name: 'Supermercado',
+        ),
+      );
+      await db.upsertShoppingListItem(
+        CachedShoppingListItemsCompanion.insert(
+          id: 'item-1',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Leche',
+          quantity: const Value('1 litros'),
+          category: const Value('Supermercado'),
+          isPurchased: const Value(false),
+        ),
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final shoppingGateway = FakeShoppingGateway();
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Supermercado (0/1)'), findsOneWidget);
+      expect(find.text('Leche'), findsOneWidget);
+      expect(
+        find.byKey(const Key('shopping_pending_sync_banner')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const Key('shopping_item_toggle_item-1')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.toggleCalls, 0);
+      expect(
+        tester
+            .widget<Checkbox>(
+              find.byKey(const Key('shopping_item_toggle_item-1')),
+            )
+            .value,
+        true,
+      );
+      expect(find.text('Supermercado (1/1)'), findsOneWidget);
+      expect(find.text('1 cambio pendiente de sincronizar'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('new_shopping_list_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_list_name_field')),
+        'Farmacia',
+      );
+      await tester.tap(find.byKey(const Key('save_shopping_list_button')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.createListCalls, 0);
+      expect(find.text('Farmacia (0/0)'), findsOneWidget);
+      expect(find.text('2 cambios pendientes de sincronizar'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('add_shopping_item_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('shopping_item_name_field')),
+        'Alcohol',
+      );
+      await tester.tap(find.byKey(const Key('shopping_item_category_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Farmacia').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_shopping_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(shoppingGateway.addItemCalls, 0);
+      expect(find.text('Alcohol'), findsOneWidget);
+      expect(find.text('Farmacia (0/1)'), findsOneWidget);
+      expect(find.text('3 cambios pendientes de sincronizar'), findsOneWidget);
+
+      final cachedLists = await db.getShoppingListsForHousehold('hh-1');
+      expect(cachedLists.length, 2);
+      final localList = cachedLists.firstWhere((l) => l.name == 'Farmacia');
+      expect(localList.id.startsWith('local-list-'), true);
+
+      final cachedItems = await db.getShoppingItemsForHousehold('hh-1');
+      expect(cachedItems.length, 2);
+      expect(
+        cachedItems.firstWhere((i) => i.id == 'item-1').isPurchased,
+        true,
+      );
+      final localItem = cachedItems.firstWhere((i) => i.itemName == 'Alcohol');
+      expect(localItem.id.startsWith('local-item-'), true);
+      expect(localItem.listId, localList.id);
+
+      final pendingOps = await db.getPendingSyncOperations(
+        'hh-1',
+        entityTypes: ['shopping_list', 'shopping_list_item'],
+      );
+      expect(
+        pendingOps.map((o) => (o.entityType, o.operation)).toList(),
+        [
+          ('shopping_list_item', 'TOGGLE_PURCHASED'),
+          ('shopping_list', 'CREATE'),
+          ('shopping_list_item', 'CREATE'),
+        ],
       );
     },
   );
