@@ -24,6 +24,72 @@ const _spanishMonths = <String>[
   'Diciembre',
 ];
 
+const _spanishShortMonths = <String>[
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
+/// Summary card entry for one month inside the 6-month expense history.
+class MonthlyHistoryEntry {
+  const MonthlyHistoryEntry({
+    required this.year,
+    required this.month,
+    required this.periodKey,
+    required this.shortLabel,
+    required this.spent,
+    required this.budget,
+    required this.remaining,
+    required this.usedPercent,
+    required this.count,
+  });
+
+  final int year;
+  final int month;
+  final String periodKey;
+  final String shortLabel;
+  final double spent;
+  final double budget;
+  final double remaining;
+  final int usedPercent;
+  final int count;
+}
+
+/// Chronological monthly spending total used by the historical trend chart.
+class MonthlyTrendPoint {
+  const MonthlyTrendPoint({
+    required this.periodKey,
+    required this.shortMonth,
+    required this.total,
+  });
+
+  final String periodKey;
+  final String shortMonth;
+  final double total;
+}
+
+/// Category spending aggregate for the active period.
+class CategoryBreakdownEntry {
+  const CategoryBreakdownEntry({
+    required this.name,
+    required this.amount,
+    required this.percentage,
+  });
+
+  final String name;
+  final double amount;
+  final int percentage;
+}
+
 /// State of household expenses, monthly budget summary, and sync status.
 class ExpensesState {
   const ExpensesState({
@@ -65,11 +131,10 @@ class ExpensesState {
   double get periodSpent =>
       periodExpenses.fold<double>(0, (sum, e) => sum + e.amount);
 
-  double get periodBudget {
+  double _budgetForPeriod(String periodKey) {
     if (budgets.isEmpty) return 0;
     for (final b in budgets) {
-      if (b.period == 'MONTHLY' &&
-          b.startDate.startsWith(selectedPeriodKey)) {
+      if (b.period == 'MONTHLY' && b.startDate.startsWith(periodKey)) {
         return b.amount;
       }
     }
@@ -78,6 +143,8 @@ class ExpensesState {
     }
     return 0;
   }
+
+  double get periodBudget => _budgetForPeriod(selectedPeriodKey);
 
   double get periodAvailable {
     if (periodBudget <= 0) return 0;
@@ -88,14 +155,109 @@ class ExpensesState {
   int get daysInSelectedMonth =>
       DateTime(selectedYear, selectedMonth + 1, 0).day;
 
-  int get periodDailyAverage =>
-      (periodSpent / daysInSelectedMonth).round();
+  int get periodDailyAverage => (periodSpent / daysInSelectedMonth).round();
 
   int get budgetUsedPercent =>
       periodBudget > 0 ? ((periodSpent / periodBudget) * 100).round() : 0;
 
   double get budgetProgress =>
       periodBudget > 0 ? (periodSpent / periodBudget).clamp(0.0, 1.0) : 0.0;
+
+  /// Returns summary entries for the 6 months ending at [referenceDate].
+  List<MonthlyHistoryEntry> get historyLast6Months {
+    final entries = <MonthlyHistoryEntry>[];
+    for (var offset = 5; offset >= 0; offset--) {
+      final date = DateTime(referenceDate.year, referenceDate.month - offset);
+      final key = '${date.year}-${date.month.toString().padLeft(2, '0')}';
+      final monthExpenses = expenses.where((e) => e.date.startsWith(key));
+      var spent = 0.0;
+      var count = 0;
+      for (final e in monthExpenses) {
+        spent += e.amount;
+        count++;
+      }
+      final budget = _budgetForPeriod(key);
+      final remaining = budget > 0
+          ? ((budget - spent) > 0 ? budget - spent : 0.0)
+          : 0.0;
+      final usedPercent = budget > 0 ? ((spent / budget) * 100).round() : 0;
+      entries.add(
+        MonthlyHistoryEntry(
+          year: date.year,
+          month: date.month,
+          periodKey: key,
+          shortLabel: '${_spanishShortMonths[date.month - 1]} ${date.year}',
+          spent: spent,
+          budget: budget,
+          remaining: remaining,
+          usedPercent: usedPercent,
+          count: count,
+        ),
+      );
+    }
+    return entries;
+  }
+
+  /// Returns monthly spending totals ordered chronologically ascending.
+  List<MonthlyTrendPoint> get monthlyTrend {
+    if (expenses.isEmpty) return const [];
+    final totalsByPeriod = <String, double>{};
+    for (final e in expenses) {
+      if (e.date.length < 7) continue;
+      final key = e.date.substring(0, 7);
+      totalsByPeriod[key] = (totalsByPeriod[key] ?? 0) + e.amount;
+    }
+    final sortedKeys = totalsByPeriod.keys.toList()..sort();
+    return [
+      for (final key in sortedKeys)
+        MonthlyTrendPoint(
+          periodKey: key,
+          shortMonth: _shortMonthForKey(key),
+          total: totalsByPeriod[key]!,
+        ),
+    ];
+  }
+
+  /// Returns spending grouped by category for the selected period only.
+  List<CategoryBreakdownEntry> get categoryBreakdown {
+    final current = periodExpenses;
+    if (current.isEmpty) return const [];
+    final totals = <String, double>{};
+    var totalSpent = 0.0;
+    for (final e in current) {
+      final rawName = e.categoryName?.trim();
+      final name = (rawName != null && rawName.isNotEmpty) ? rawName : 'Varios';
+      totals[name] = (totals[name] ?? 0) + e.amount;
+      totalSpent += e.amount;
+    }
+    final entries = totals.entries.toList()
+      ..sort((a, b) {
+        final byAmount = b.value.compareTo(a.value);
+        if (byAmount != 0) return byAmount;
+        return a.key.compareTo(b.key);
+      });
+    return [
+      for (final entry in entries)
+        CategoryBreakdownEntry(
+          name: entry.key,
+          amount: entry.value,
+          percentage: totalSpent > 0
+              ? ((entry.value / totalSpent) * 100).round()
+              : 0,
+        ),
+    ];
+  }
+
+  static String _shortMonthForKey(String periodKey) {
+    final parts = periodKey.split('-');
+    if (parts.length == 2) {
+      final month = int.tryParse(parts[1]);
+      if (month != null && month >= 1 && month <= 12) {
+        return _spanishShortMonths[month - 1];
+      }
+    }
+    return periodKey;
+  }
 
   ExpensesState copyWith({
     List<ExpenseModel>? expenses,
@@ -203,6 +365,11 @@ class ExpensesController extends Notifier<ExpensesState> {
       selectedYear: refDate.year,
       selectedMonth: refDate.month,
     );
+  }
+
+  /// Directly selects the given [year] and [month] period.
+  void selectPeriod(int year, int month) {
+    state = state.copyWith(selectedYear: year, selectedMonth: month);
   }
 
   /// Creates a new expense online, updates cache, and refreshes dashboard.
