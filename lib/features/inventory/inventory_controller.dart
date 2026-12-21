@@ -7,6 +7,8 @@ import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/inventory/inventory_gateway.dart';
+import 'package:home_os_mobile/features/shopping/shopping_controller.dart';
+import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 
 /// State of household inventory items, category filter, and offline status.
 class InventoryState {
@@ -309,6 +311,274 @@ class InventoryController extends Notifier<InventoryState> {
     );
   }
 
+  /// Updates an existing inventory item online, tracking restock timestamp when
+  /// quantity increases, and updates state and local cache.
+  Future<void> updateItem(
+    InventoryItemModel existing,
+    CreateInventoryItemInput input,
+  ) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const InventoryFailure('No hay un hogar activo');
+    }
+
+    final trimmedName = input.name.trim();
+    if (trimmedName.isEmpty) {
+      throw const InventoryFailure('El nombre del producto es obligatorio');
+    }
+    if (input.currentQuantity.isNaN || input.currentQuantity < 0) {
+      throw const InventoryFailure('La cantidad debe ser mayor o igual a 0');
+    }
+    if (input.minimumThreshold.isNaN || input.minimumThreshold < 0) {
+      throw const InventoryFailure(
+        'El stock mínimo debe ser mayor o igual a 0',
+      );
+    }
+    final normalizedExpiry = _normalizeExpiryDate(input.expirationDate);
+    final trimmedBrand = _nullIfEmpty(input.brand);
+    final trimmedLocation = _nullIfEmpty(input.location);
+    final trimmedCategoryName = _nullIfEmpty(input.categoryName);
+    final trimmedUnit = input.unit.trim().isEmpty
+        ? 'unidades'
+        : input.unit.trim();
+
+    final isRestocked = input.currentQuantity > existing.currentQuantity;
+    final lastRestockedAt = isRestocked
+        ? ref.read(clockProvider)()
+        : existing.lastRestockedAt;
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      String? localCategoryId = input.categoryId;
+      if (localCategoryId == null && trimmedCategoryName != null) {
+        final needle = trimmedCategoryName.toLowerCase();
+        for (final category in state.categories) {
+          if (category.name.trim().toLowerCase() == needle) {
+            localCategoryId = category.id;
+            break;
+          }
+        }
+      }
+      final updatedItem = existing.copyWith(
+        name: trimmedName,
+        brand: trimmedBrand,
+        currentQuantity: input.currentQuantity,
+        unit: trimmedUnit,
+        minimumThreshold: input.minimumThreshold,
+        categoryId: localCategoryId,
+        categoryName: trimmedCategoryName,
+        expirationDate: normalizedExpiry,
+        location: trimmedLocation,
+        lastRestockedAt: lastRestockedAt,
+      );
+      if (db != null) {
+        await db.upsertInventoryItem(_itemToCompanion(householdId, updatedItem));
+        await db.enqueueSyncOperation(
+          PendingSyncOperationsCompanion.insert(
+            householdId: householdId,
+            entityType: 'inventory_item',
+            entityId: existing.id,
+            operation: 'UPDATE',
+            payload: jsonEncode({
+              'name': trimmedName,
+              'brand': trimmedBrand,
+              'current_quantity': input.currentQuantity,
+              'unit': trimmedUnit,
+              'minimum_threshold': input.minimumThreshold,
+              'category_id': localCategoryId,
+              'category_name': trimmedCategoryName,
+              'expiration_date': normalizedExpiry,
+              'location': trimmedLocation,
+              'last_restocked_at': lastRestockedAt?.toIso8601String(),
+            }),
+          ),
+        );
+      }
+      final pendingCount = db != null
+          ? (await db.getPendingSyncOperations(
+              householdId,
+              entityTypes: _syncEntityTypes,
+            )).length
+          : state.pendingSyncCount + 1;
+      if (_disposed) return;
+
+      final updatedItems = [
+        for (final item in state.items)
+          if (item.id == updatedItem.id) updatedItem else item,
+      ]..sort((a, b) => a.name.compareTo(b.name));
+      state = state.copyWith(
+        items: updatedItems,
+        isOffline: true,
+        pendingSyncCount: pendingCount,
+      );
+      return;
+    }
+
+    final gateway = ref.read(inventoryGatewayProvider);
+    final updatedCategories = List<InventoryCategoryModel>.of(state.categories);
+
+    var categoryId = input.categoryId;
+    if (categoryId == null && trimmedCategoryName != null) {
+      final needle = trimmedCategoryName.toLowerCase();
+      InventoryCategoryModel? match;
+      for (final category in updatedCategories) {
+        if (category.name.trim().toLowerCase() == needle) {
+          match = category;
+          break;
+        }
+      }
+      if (match != null) {
+        categoryId = match.id;
+      } else {
+        final createdCategory = await gateway.createInventoryCategory(
+          householdId: householdId,
+          name: trimmedCategoryName,
+        );
+        categoryId = createdCategory.id;
+        updatedCategories
+          ..add(createdCategory)
+          ..sort((a, b) => a.name.compareTo(b.name));
+        if (db != null) {
+          await db.upsertInventoryCategory(
+            _categoryToCompanion(householdId, createdCategory),
+          );
+        }
+      }
+    }
+
+    final normalizedInput = CreateInventoryItemInput(
+      name: trimmedName,
+      brand: trimmedBrand,
+      currentQuantity: input.currentQuantity,
+      unit: trimmedUnit,
+      minimumThreshold: input.minimumThreshold,
+      categoryId: categoryId,
+      categoryName: trimmedCategoryName,
+      expirationDate: normalizedExpiry,
+      location: trimmedLocation,
+      lastRestockedAt: lastRestockedAt,
+    );
+
+    final updatedItem = await gateway.updateInventoryItem(
+      householdId: householdId,
+      itemId: existing.id,
+      input: normalizedInput,
+    );
+    if (db != null) {
+      await db.upsertInventoryItem(_itemToCompanion(householdId, updatedItem));
+    }
+    if (_disposed) return;
+
+    final updatedItems = [
+      for (final item in state.items)
+        if (item.id == updatedItem.id) updatedItem else item,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+
+    state = state.copyWith(
+      items: updatedItems,
+      categories: updatedCategories,
+      isOffline: false,
+    );
+  }
+
+  /// Deletes an inventory item online or queues offline (canceling unsynced local ops).
+  Future<void> deleteItem(InventoryItemModel item) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const InventoryFailure('No hay un hogar activo');
+    }
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      if (db != null) {
+        await db.deleteInventoryItem(householdId: householdId, itemId: item.id);
+        if (item.id.startsWith('local-inv-')) {
+          await db.deletePendingSyncOperationsForEntity(
+            householdId: householdId,
+            entityType: 'inventory_item',
+            entityId: item.id,
+          );
+        } else {
+          await db.enqueueSyncOperation(
+            PendingSyncOperationsCompanion.insert(
+              householdId: householdId,
+              entityType: 'inventory_item',
+              entityId: item.id,
+              operation: 'DELETE',
+              payload: '{}',
+            ),
+          );
+        }
+      }
+      final pendingCount = db != null
+          ? (await db.getPendingSyncOperations(
+              householdId,
+              entityTypes: _syncEntityTypes,
+            )).length
+          : (item.id.startsWith('local-inv-')
+                ? state.pendingSyncCount
+                : state.pendingSyncCount + 1);
+      if (_disposed) return;
+
+      state = state.copyWith(
+        items: [
+          for (final existing in state.items)
+            if (existing.id != item.id) existing,
+        ],
+        isOffline: true,
+        pendingSyncCount: pendingCount,
+      );
+      return;
+    }
+
+    await ref
+        .read(inventoryGatewayProvider)
+        .deleteInventoryItem(householdId: householdId, itemId: item.id);
+    if (db != null) {
+      await db.deleteInventoryItem(householdId: householdId, itemId: item.id);
+    }
+    if (_disposed) return;
+
+    state = state.copyWith(
+      items: [
+        for (final existing in state.items)
+          if (existing.id != item.id) existing,
+      ],
+      isOffline: false,
+    );
+  }
+
+  /// Sends an inventory item to the household's first active shopping list
+  /// (creating "Lista General" if none exist) and returns the list name.
+  Future<String> sendToShoppingList(InventoryItemModel item) {
+    final qtyText = item.currentQuantity == item.currentQuantity.roundToDouble()
+        ? '${item.currentQuantity.toInt()}'
+        : '${item.currentQuantity}';
+    final trimmedCategory = item.categoryName?.trim();
+    final category = (trimmedCategory != null && trimmedCategory.isNotEmpty)
+        ? trimmedCategory
+        : 'Otros';
+    return ref
+        .read(shoppingControllerProvider.notifier)
+        .addItemToDefaultList(
+          CreateShoppingItemInput(
+            itemName: item.name,
+            quantity: '$qtyText ${item.unit}',
+            category: category,
+          ),
+        );
+  }
+
   static String? _nullIfEmpty(String? value) {
     if (value == null) return null;
     final trimmed = value.trim();
@@ -379,34 +649,17 @@ class InventoryController extends Notifier<InventoryState> {
             jsonDecode(op.payload) as Map,
           );
           if (op.entityType == 'inventory_item' && op.operation == 'CREATE') {
-            var categoryId = payload['category_id'] as String?;
             final categoryName = _nullIfEmpty(
               payload['category_name'] as String?,
             );
-            if (categoryId == null && categoryName != null) {
-              final needle = categoryName.toLowerCase();
-              InventoryCategoryModel? existing;
-              for (final category in knownCategories) {
-                if (category.name.trim().toLowerCase() == needle) {
-                  existing = category;
-                  break;
-                }
-              }
-              if (existing != null) {
-                categoryId = existing.id;
-              } else {
-                final createdCategory = await gateway.createInventoryCategory(
-                  householdId: householdId,
-                  name: categoryName,
-                );
-                categoryId = createdCategory.id;
-                knownCategories.add(createdCategory);
-                await db.upsertInventoryCategory(
-                  _categoryToCompanion(householdId, createdCategory),
-                );
-              }
-            }
-
+            final categoryId = await _resolveOrCreateSyncCategory(
+              gateway: gateway,
+              db: db,
+              householdId: householdId,
+              knownCategories: knownCategories,
+              categoryId: payload['category_id'] as String?,
+              categoryName: categoryName,
+            );
             final lastRestockedRaw = payload['last_restocked_at'] as String?;
             final created = await gateway.createInventoryItem(
               householdId: householdId,
@@ -436,6 +689,53 @@ class InventoryController extends Notifier<InventoryState> {
               entityType: 'inventory_item',
               fromEntityId: op.entityId,
               toEntityId: created.id,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'inventory_item' &&
+              op.operation == 'UPDATE') {
+            final categoryName = _nullIfEmpty(
+              payload['category_name'] as String?,
+            );
+            final categoryId = await _resolveOrCreateSyncCategory(
+              gateway: gateway,
+              db: db,
+              householdId: householdId,
+              knownCategories: knownCategories,
+              categoryId: payload['category_id'] as String?,
+              categoryName: categoryName,
+            );
+            final lastRestockedRaw = payload['last_restocked_at'] as String?;
+            final updated = await gateway.updateInventoryItem(
+              householdId: householdId,
+              itemId: op.entityId,
+              input: CreateInventoryItemInput(
+                name: (payload['name'] ?? '') as String,
+                brand: payload['brand'] as String?,
+                currentQuantity:
+                    (payload['current_quantity'] as num?)?.toDouble() ?? 0.0,
+                unit: (payload['unit'] ?? 'unidades') as String,
+                minimumThreshold:
+                    (payload['minimum_threshold'] as num?)?.toDouble() ?? 0.0,
+                categoryId: categoryId,
+                categoryName: categoryName,
+                expirationDate: payload['expiration_date'] as String?,
+                location: payload['location'] as String?,
+                lastRestockedAt: lastRestockedRaw != null
+                    ? DateTime.tryParse(lastRestockedRaw)
+                    : null,
+              ),
+            );
+            await db.upsertInventoryItem(_itemToCompanion(householdId, updated));
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'inventory_item' &&
+              op.operation == 'DELETE') {
+            await gateway.deleteInventoryItem(
+              householdId: householdId,
+              itemId: op.entityId,
+            );
+            await db.deleteInventoryItem(
+              householdId: householdId,
+              itemId: op.entityId,
             );
             await db.deletePendingSyncOperation(op.id);
           } else {
@@ -489,6 +789,32 @@ class InventoryController extends Notifier<InventoryState> {
     } finally {
       _isSyncing = false;
     }
+  }
+
+  Future<String?> _resolveOrCreateSyncCategory({
+    required InventoryGateway gateway,
+    required AppDatabase db,
+    required String householdId,
+    required List<InventoryCategoryModel> knownCategories,
+    required String? categoryId,
+    required String? categoryName,
+  }) async {
+    if (categoryId != null || categoryName == null) return categoryId;
+    final needle = categoryName.toLowerCase();
+    for (final category in knownCategories) {
+      if (category.name.trim().toLowerCase() == needle) {
+        return category.id;
+      }
+    }
+    final createdCategory = await gateway.createInventoryCategory(
+      householdId: householdId,
+      name: categoryName,
+    );
+    knownCategories.add(createdCategory);
+    await db.upsertInventoryCategory(
+      _categoryToCompanion(householdId, createdCategory),
+    );
+    return createdCategory.id;
   }
 
   Future<void> _load(String householdId) async {
