@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_pdf_report.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
@@ -286,6 +289,22 @@ class FakeExpenseGateway implements ExpenseGateway {
     _expensesByHousehold
         .putIfAbsent(expense.householdId, () => [])
         .add(expense);
+  }
+}
+
+class FakeExpenseReportExporter implements ExpenseReportExporter {
+  int exportCalls = 0;
+  String? lastFilename;
+  Uint8List? lastBytes;
+
+  @override
+  Future<void> exportPdf({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    exportCalls++;
+    lastBytes = bytes;
+    lastFilename = filename;
   }
 }
 
@@ -2422,6 +2441,404 @@ void main() {
           of: find.byKey(const Key('metric_monthly_spent')),
           matching: find.text('\$ 470'),
         ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'displays 6-month history cards and switches selected period when tapping a month card',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway(
+        budgetsByHousehold: const {
+          'hh-1': [
+            ExpenseBudgetModel(
+              id: 'bud-dec',
+              householdId: 'hh-1',
+              amount: 1000,
+              period: 'MONTHLY',
+              startDate: '2026-12-01',
+            ),
+            ExpenseBudgetModel(
+              id: 'bud-oct',
+              householdId: 'hh-1',
+              amount: 500,
+              period: 'MONTHLY',
+              startDate: '2026-10-01',
+            ),
+          ],
+        },
+        expensesByHousehold: const {
+          'hh-1': [
+            ExpenseModel(
+              id: 'exp-dec',
+              householdId: 'hh-1',
+              description: 'Supermercado',
+              amount: 300,
+              date: '2026-12-18T12:00:00.000Z',
+              categoryName: 'Alimentación',
+              payerId: 'user-1',
+            ),
+            ExpenseModel(
+              id: 'exp-oct',
+              householdId: 'hh-1',
+              description: 'Seguro auto',
+              amount: 200,
+              date: '2026-10-15T12:00:00.000Z',
+              categoryName: 'Transporte',
+              payerId: 'user-1',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('expenses_history_section')), findsOneWidget);
+      for (final periodKey in [
+        '2026-07',
+        '2026-08',
+        '2026-09',
+        '2026-10',
+        '2026-11',
+        '2026-12',
+      ]) {
+        expect(
+          find.byKey(Key('expenses_history_card_$periodKey')),
+          findsOneWidget,
+        );
+      }
+
+      final decCard = find.byKey(const Key('expenses_history_card_2026-12'));
+      await tester.ensureVisible(decCard);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: decCard, matching: find.text('Dic 2026')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: decCard, matching: find.text('Activo')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: decCard, matching: find.text('30%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: decCard, matching: find.text('1 gasto')),
+        findsOneWidget,
+      );
+
+      final octCard = find.byKey(const Key('expenses_history_card_2026-10'));
+      await tester.ensureVisible(octCard);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: octCard, matching: find.text('Oct 2026')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: octCard, matching: find.text('40%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: octCard, matching: find.text('1 gasto')),
+        findsOneWidget,
+      );
+
+      await tester.tap(octCard);
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, 1200));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('expenses_period_label')))
+            .data,
+        'Octubre 2026',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_budget')),
+          matching: find.text('\$ 500'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_spent')),
+          matching: find.text('\$ 200'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_metric_available')),
+          matching: find.text('\$ 300'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Seguro auto'), findsOneWidget);
+      expect(find.text('Supermercado'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'displays trend and category charts with empty states and exports the selected month PDF report',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        members: const [
+          HouseholdMemberDetails(
+            memberId: 'mem-1',
+            userId: 'user-1',
+            email: 'ana@test.invalid',
+            name: 'Ana Terán',
+            role: HouseholdRole.owner,
+          ),
+          HouseholdMemberDetails(
+            memberId: 'mem-2',
+            userId: 'user-2',
+            email: 'luis@test.invalid',
+            name: 'Luis Pérez',
+            role: HouseholdRole.member,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway(
+        budgetsByHousehold: const {
+          'hh-1': [
+            ExpenseBudgetModel(
+              id: 'bud-dec',
+              householdId: 'hh-1',
+              amount: 1000,
+              period: 'MONTHLY',
+              startDate: '2026-12-01',
+            ),
+          ],
+        },
+        expensesByHousehold: const {
+          'hh-1': [
+            ExpenseModel(
+              id: 'exp-nov',
+              householdId: 'hh-1',
+              description: 'Luz',
+              amount: 200,
+              date: '2026-11-10T12:00:00.000Z',
+              categoryName: 'Servicios',
+              payerId: 'user-1',
+            ),
+            ExpenseModel(
+              id: 'exp-dec-1',
+              householdId: 'hh-1',
+              description: 'Supermercado',
+              amount: 300,
+              date: '2026-12-18T12:00:00.000Z',
+              categoryName: 'Alimentación',
+              payerId: 'user-1',
+            ),
+            ExpenseModel(
+              id: 'exp-dec-2',
+              householdId: 'hh-1',
+              description: 'Farmacia',
+              amount: 150,
+              date: '2026-12-20T12:00:00.000Z',
+              categoryName: 'Salud',
+              payerId: 'user-2',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+      final fakeExporter = FakeExpenseReportExporter();
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            expenseReportExporterProvider.overrideWithValue(fakeExporter),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.pumpAndSettle();
+
+      final verticalScroll = find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ).first;
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('expenses_trend_chart_card')),
+        250,
+        scrollable: verticalScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_trend_chart_card')),
+          matching: find.byType(LineChart),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('expenses_category_chart_card')),
+        250,
+        scrollable: verticalScroll,
+      );
+      await tester.pumpAndSettle();
+      final categoryCard = find.byKey(const Key('expenses_category_chart_card'));
+      expect(
+        find.descendant(of: categoryCard, matching: find.byType(BarChart)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: categoryCard, matching: find.text('Alimentación')),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: categoryCard, matching: find.text('\$ 300')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: categoryCard, matching: find.text('Salud')),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: categoryCard, matching: find.text('\$ 150')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('export_expenses_pdf_button')));
+      await tester.pumpAndSettle();
+      expect(fakeExporter.exportCalls, 1);
+      expect(fakeExporter.lastFilename, 'reporte-gastos-2026-12.pdf');
+      expect(fakeExporter.lastBytes, isNotNull);
+      expect(fakeExporter.lastBytes, isNotEmpty);
+      expect(latin1.decode(fakeExporter.lastBytes!.take(5).toList()), '%PDF-');
+
+      await tester.drag(find.byType(ListView), const Offset(0, 1800));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('expenses_next_month_button')));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('expenses_category_chart_card')),
+        250,
+        scrollable: verticalScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sin gastos en Enero 2027'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('expenses_trend_chart_card')),
+          matching: find.byType(LineChart),
+        ),
+        findsOneWidget,
+      );
+
+      expenseGateway.removeExpenseExternally('hh-1', 'exp-nov');
+      expenseGateway.removeExpenseExternally('hh-1', 'exp-dec-1');
+      expenseGateway.removeExpenseExternally('hh-1', 'exp-dec-2');
+      await tester.tap(find.byKey(const Key('expenses_refresh_button')));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('expenses_trend_chart_card')),
+        250,
+        scrollable: verticalScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No hay suficientes datos de gastos para graficar tendencias.'),
         findsOneWidget,
       );
     },
