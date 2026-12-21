@@ -53,7 +53,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       floatingActionButton: FloatingActionButton(
         key: const Key('new_inventory_item_button'),
         tooltip: 'Nuevo producto',
-        onPressed: () => _showCreateItemDialog(context, state),
+        onPressed: () => _showItemDialog(context, state),
         child: const Icon(Icons.add),
       ),
       body: SafeArea(
@@ -202,6 +202,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           key: Key('inventory_item_${item.id}'),
                           item: item,
                           status: state.statusFor(item),
+                          onSendToShopping: () =>
+                              _sendToShopping(context, item),
+                          onEdit: () =>
+                              _showItemDialog(context, state, item: item),
+                          onDelete: () => _confirmDeleteItem(context, item),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -212,33 +217,99 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     );
   }
 
-  Future<void> _showCreateItemDialog(
+  Future<void> _showItemDialog(
     BuildContext context,
-    InventoryState state,
-  ) async {
+    InventoryState state, {
+    InventoryItemModel? item,
+  }) async {
     final categoryNames = <String>{
       ...defaultInventoryCategories,
       for (final category in state.categories)
         if (category.name.trim().isNotEmpty) category.name.trim(),
+      if (item?.categoryName != null && item!.categoryName!.trim().isNotEmpty)
+        item.categoryName!.trim(),
     }.toList();
 
     await showDialog<void>(
       context: context,
       builder: (_) => _InventoryItemFormDialog(
+        initialItem: item,
         categoryNames: categoryNames,
-        onSubmit: (input) =>
-            ref.read(inventoryControllerProvider.notifier).createItem(input),
+        onSubmit: (input) => item == null
+            ? ref.read(inventoryControllerProvider.notifier).createItem(input)
+            : ref
+                  .read(inventoryControllerProvider.notifier)
+                  .updateItem(item, input),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteItem(
+    BuildContext context,
+    InventoryItemModel item,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar producto'),
+        content: Text(
+          '¿Deseas eliminar "${item.name}" del inventario?',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel_delete_inventory_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('confirm_delete_inventory_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(inventoryControllerProvider.notifier).deleteItem(item);
+    }
+  }
+
+  Future<void> _sendToShopping(
+    BuildContext context,
+    InventoryItemModel item,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final listName = await ref
+          .read(inventoryControllerProvider.notifier)
+          .sendToShoppingList(item);
+      if (!mounted) return;
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text('"${item.name}" agregado a "$listName".')),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('No se pudo agregar "${item.name}" a compras.'),
+          ),
+        );
+    }
   }
 }
 
 class _InventoryItemFormDialog extends StatefulWidget {
   const _InventoryItemFormDialog({
+    this.initialItem,
     required this.categoryNames,
     required this.onSubmit,
   });
 
+  final InventoryItemModel? initialItem;
   final List<String> categoryNames;
   final Future<void> Function(CreateInventoryItemInput input) onSubmit;
 
@@ -248,25 +319,59 @@ class _InventoryItemFormDialog extends StatefulWidget {
 }
 
 class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
-  final _nameController = TextEditingController();
-  final _brandController = TextEditingController();
-  final _quantityController = TextEditingController(text: '1');
-  final _minStockController = TextEditingController(text: '1');
-  final _expiryController = TextEditingController();
-  final _locationController = TextEditingController(text: 'Alacena');
+  late final TextEditingController _nameController;
+  late final TextEditingController _brandController;
+  late final TextEditingController _quantityController;
+  late final TextEditingController _minStockController;
+  late final TextEditingController _expiryController;
+  late final TextEditingController _locationController;
 
+  late final List<String> _unitOptions;
   late String _selectedUnit;
   late String _selectedCategory;
   String? _error;
   bool _saving = false;
 
+  static String _formatNumber(double value) {
+    if (value == value.roundToDouble()) return '${value.toInt()}';
+    return value.toString();
+  }
+
   @override
   void initState() {
     super.initState();
-    _selectedUnit = inventoryUnits.first;
-    _selectedCategory = widget.categoryNames.isNotEmpty
-        ? widget.categoryNames.first
-        : defaultInventoryCategories.first;
+    final initial = widget.initialItem;
+    _nameController = TextEditingController(text: initial?.name ?? '');
+    _brandController = TextEditingController(text: initial?.brand ?? '');
+    _quantityController = TextEditingController(
+      text: initial != null ? _formatNumber(initial.currentQuantity) : '1',
+    );
+    _minStockController = TextEditingController(
+      text: initial != null ? _formatNumber(initial.minimumThreshold) : '1',
+    );
+    _expiryController = TextEditingController(
+      text: initial?.expirationDate?.split('T').first ?? '',
+    );
+    _locationController = TextEditingController(
+      text: initial != null ? (initial.location ?? '') : 'Alacena',
+    );
+    _unitOptions = <String>{
+      ...inventoryUnits,
+      if (initial != null && initial.unit.trim().isNotEmpty)
+        initial.unit.trim(),
+    }.toList();
+    _selectedUnit = initial != null && initial.unit.trim().isNotEmpty
+        ? initial.unit.trim()
+        : inventoryUnits.first;
+    final initialCategory = initial?.categoryName?.trim();
+    _selectedCategory =
+        initialCategory != null &&
+            initialCategory.isNotEmpty &&
+            widget.categoryNames.contains(initialCategory)
+        ? initialCategory
+        : (widget.categoryNames.isNotEmpty
+              ? widget.categoryNames.first
+              : defaultInventoryCategories.first);
   }
 
   @override
@@ -363,8 +468,9 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final isEditing = widget.initialItem != null;
     return AlertDialog(
-      title: const Text('Nuevo producto'),
+      title: Text(isEditing ? 'Editar producto' : 'Nuevo producto'),
       content: SingleChildScrollView(
         child: SizedBox(
           width: 340,
@@ -405,7 +511,7 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
                       initialValue: _selectedUnit,
                       decoration: const InputDecoration(labelText: 'Unidad'),
                       items: [
-                        for (final unit in inventoryUnits)
+                        for (final unit in _unitOptions)
                           DropdownMenuItem(value: unit, child: Text(unit)),
                       ],
                       onChanged: (value) {
@@ -546,10 +652,16 @@ class _InventoryItemCard extends StatelessWidget {
     super.key,
     required this.item,
     required this.status,
+    required this.onSendToShopping,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final InventoryItemModel item;
   final InventoryStatus status;
+  final VoidCallback onSendToShopping;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -613,20 +725,78 @@ class _InventoryItemCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: badgeBg,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                status.label,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: badgeFg,
-                  fontWeight: FontWeight.w600,
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    status.label,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: badgeFg,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: Key('inventory_send_shopping_${item.id}'),
+                      tooltip: 'Agregar a compras',
+                      onPressed: onSendToShopping,
+                      icon: const Icon(
+                        Icons.add_shopping_cart_outlined,
+                        size: 18,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      padding: EdgeInsets.zero,
+                    ),
+                    IconButton(
+                      key: Key('inventory_edit_${item.id}'),
+                      tooltip: 'Editar producto',
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      padding: EdgeInsets.zero,
+                    ),
+                    IconButton(
+                      key: Key('inventory_delete_${item.id}'),
+                      tooltip: 'Eliminar producto',
+                      onPressed: onDelete,
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: colors.error,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         ),
