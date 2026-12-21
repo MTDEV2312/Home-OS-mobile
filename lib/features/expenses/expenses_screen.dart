@@ -1,8 +1,10 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_pdf_report.dart';
 import 'package:home_os_mobile/features/expenses/expenses_controller.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
@@ -18,6 +20,8 @@ class ExpensesScreen extends ConsumerStatefulWidget {
 }
 
 class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+  bool _isExportingPdf = false;
+
   @override
   void initState() {
     super.initState();
@@ -48,6 +52,12 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           onPressed: () => context.go('/'),
         ),
         actions: [
+          IconButton(
+            key: const Key('export_expenses_pdf_button'),
+            tooltip: 'Reporte PDF',
+            onPressed: _isExportingPdf ? null : () => _exportMonthlyPdf(state),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+          ),
           IconButton(
             key: const Key('expenses_refresh_button'),
             tooltip: 'Actualizar',
@@ -411,11 +421,113 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                         ),
                         const SizedBox(height: 8),
                       ],
+                    const SizedBox(height: 20),
+                    Text(
+                      'Historial de los últimos 6 meses',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      key: const Key('expenses_history_section'),
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final entry in state.historyLast6Months) ...[
+                            _HistoryMonthCard(
+                              key: Key(
+                                'expenses_history_card_${entry.periodKey}',
+                              ),
+                              entry: entry,
+                              isSelected:
+                                  entry.periodKey == state.selectedPeriodKey,
+                              onTap: () => controller.selectPeriod(
+                                entry.year,
+                                entry.month,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _TrendChartCard(
+                      key: const Key('expenses_trend_chart_card'),
+                      points: state.monthlyTrend,
+                    ),
+                    const SizedBox(height: 12),
+                    _CategoryChartCard(
+                      key: const Key('expenses_category_chart_card'),
+                      periodLabel: state.selectedPeriodLabel,
+                      entries: state.categoryBreakdown,
+                    ),
                   ],
                 ),
               ),
       ),
     );
+  }
+
+  Future<void> _exportMonthlyPdf(ExpensesState state) async {
+    if (_isExportingPdf) return;
+    setState(() => _isExportingPdf = true);
+    try {
+      final householdName =
+          ref.read(householdControllerProvider).activeHousehold?.household.name ??
+          'Hogar';
+      final currentUser = ref.read(currentAuthUserProvider);
+      final members = ref.read(membersControllerProvider).members;
+      final memberNamesById = <String, String>{
+        for (final m in members)
+          m.userId: m.name.trim().isNotEmpty ? m.name.trim() : m.email,
+      };
+      String resolvePayer(String? payerId) {
+        if (payerId == null || payerId.isEmpty) return 'Miembro';
+        if (currentUser != null && payerId == currentUser.id) return 'Tú';
+        return memberNamesById[payerId] ?? 'Miembro';
+      }
+
+      final reportData = MonthlyExpenseReportData(
+        householdName: householdName,
+        periodLabel: state.selectedPeriodLabel,
+        periodKey: state.selectedPeriodKey,
+        allocatedBudget: state.periodBudget,
+        totalSpent: state.periodSpent,
+        remainingBudget: state.periodAvailable,
+        usedPercentage: state.budgetUsedPercent,
+        generatedAt: ref.read(clockProvider)(),
+        categoryBreakdown: state.categoryBreakdown,
+        expenses: [
+          for (final e in state.periodExpenses)
+            MonthlyExpenseReportRow(
+              date: _formatShortDate(e.date),
+              category: e.categoryName ?? 'Varios',
+              description: e.description,
+              paidBy: resolvePayer(e.payerId),
+              amount: e.amount,
+            ),
+        ],
+      );
+      final bytes = await buildMonthlyExpenseReportPdf(reportData);
+      await ref
+          .read(expenseReportExporterProvider)
+          .exportPdf(
+            bytes: bytes,
+            filename: 'reporte-gastos-${state.selectedPeriodKey}.pdf',
+          );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo generar el reporte PDF.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExportingPdf = false);
+      }
+    }
   }
 
   Future<void> _showExpenseDialog(
@@ -500,6 +612,491 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       return '${parts[2]}/${parts[1]}/${parts[0]}';
     }
     return isoDate;
+  }
+}
+
+const _categoryChartColors = <Color>[
+  Color(0xFF9D9652),
+  Color(0xFFC7CDBE),
+  Color(0xFFBBD9DC),
+  Color(0xFFE5DCC8),
+  Color(0xFFC97963),
+  Color(0xFF8B9682),
+];
+
+class _TrendChartCard extends StatelessWidget {
+  const _TrendChartCard({super.key, required this.points});
+
+  final List<MonthlyTrendPoint> points;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final maxTotal = points.fold<double>(
+      0,
+      (best, p) => p.total > best ? p.total : best,
+    );
+
+    return Card(
+      elevation: 0,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tendencia histórica general',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Evolución mensual consolidada',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                Icon(
+                  Icons.trending_up,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (points.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                    'No hay suficientes datos de gastos para graficar tendencias.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            else
+              SizedBox(
+                height: 160,
+                child: LineChart(
+                  LineChartData(
+                    minX: 0,
+                    maxX: points.length == 1
+                        ? 1
+                        : (points.length - 1).toDouble(),
+                    minY: 0,
+                    maxY: maxTotal > 0 ? maxTotal * 1.15 : 100,
+                    gridData: const FlGridData(show: false),
+                    borderData: FlBorderData(show: false),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          interval: 1,
+                          reservedSize: 24,
+                          getTitlesWidget: (value, meta) {
+                            final idx = value.round();
+                            if (idx < 0 ||
+                                idx >= points.length ||
+                                (value - idx).abs() > 0.01) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                points[idx].shortMonth,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: [
+                          for (var i = 0; i < points.length; i++)
+                            FlSpot(i.toDouble(), points[i].total),
+                        ],
+                        isCurved: points.length > 2,
+                        color: colors.primary,
+                        barWidth: 2,
+                        dotData: FlDotData(show: points.length == 1),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          color: colors.primary.withValues(alpha: 0.16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryChartCard extends StatelessWidget {
+  const _CategoryChartCard({
+    super.key,
+    required this.periodLabel,
+    required this.entries,
+  });
+
+  final String periodLabel;
+  final List<CategoryBreakdownEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final maxAmount = entries.fold<double>(
+      0,
+      (best, e) => e.amount > best ? e.amount : best,
+    );
+
+    return Card(
+      elevation: 0,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Por categoría',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              periodLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (entries.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                    'Sin gastos en $periodLabel',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            else ...[
+              SizedBox(
+                height: 140,
+                child: BarChart(
+                  BarChartData(
+                    minY: 0,
+                    maxY: maxAmount > 0 ? maxAmount * 1.15 : 100,
+                    gridData: const FlGridData(show: false),
+                    borderData: FlBorderData(show: false),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 24,
+                          getTitlesWidget: (value, meta) {
+                            final idx = value.round();
+                            if (idx < 0 || idx >= entries.length) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: SizedBox(
+                                width: 64,
+                                child: Text(
+                                  entries[idx].name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barGroups: [
+                      for (var i = 0; i < entries.length; i++)
+                        BarChartGroupData(
+                          x: i,
+                          barRods: [
+                            BarChartRodData(
+                              toY: entries[i].amount,
+                              width: 18,
+                              color: _categoryChartColors[
+                                  i % _categoryChartColors.length],
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(3),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < entries.length; i++) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _categoryChartColors[
+                              i % _categoryChartColors.length],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          entries[i].name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _ExpensesScreenState._formatAmount(entries[i].amount),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryMonthCard extends StatelessWidget {
+  const _HistoryMonthCard({
+    super.key,
+    required this.entry,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final MonthlyHistoryEntry entry;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final countLabel = entry.count == 1 ? '1 gasto' : '${entry.count} gastos';
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        width: 188,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected ? colors.surfaceContainer : colors.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? colors.onSurface : colors.outlineVariant,
+            width: isSelected ? 1.4 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.shortLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (isSelected)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.onSurface,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'Activo',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        color: colors.surface,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _historyRow(
+              theme,
+              colors,
+              'Gastado',
+              _ExpensesScreenState._formatAmount(entry.spent),
+              valueColor: colors.onSurface,
+            ),
+            const SizedBox(height: 2),
+            _historyRow(
+              theme,
+              colors,
+              'Presup.',
+              entry.budget > 0
+                  ? _ExpensesScreenState._formatAmount(entry.budget)
+                  : '—',
+            ),
+            const SizedBox(height: 2),
+            _historyRow(
+              theme,
+              colors,
+              'Restante',
+              entry.budget > 0
+                  ? _ExpensesScreenState._formatAmount(entry.remaining)
+                  : '—',
+              valueColor: entry.budget > 0 && entry.remaining <= 0
+                  ? colors.error
+                  : null,
+            ),
+            const SizedBox(height: 6),
+            Divider(height: 1, color: colors.outlineVariant),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  countLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  '${entry.usedPercent}%',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: entry.usedPercent > 100
+                        ? colors.error
+                        : colors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _historyRow(
+    ThemeData theme,
+    ColorScheme colors,
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: valueColor ?? colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
