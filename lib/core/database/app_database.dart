@@ -709,4 +709,15 @@ class AppDatabase extends _$AppDatabase {
       await into(cachedInventoryItems).insertOnConflictUpdate(syncedItem);
     });
   }
+
+  /// Deletes a single cached inventory item scoped by [householdId].
+  Future<int> deleteInventoryItem({
+    required String householdId,
+    required String itemId,
+  }) {
+    return (delete(cachedInventoryItems)..where(
+          (t) => t.householdId.equals(householdId) & t.id.equals(itemId),
+        ))
+        .go();
+  }
 }
