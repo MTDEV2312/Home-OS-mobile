@@ -523,6 +523,34 @@ class ShoppingController extends Notifier<ShoppingState> {
     }
   }
 
+  /// Adds an item to the first active shopping list, creating "Lista General"
+  /// if the household has no active lists. Returns the destination list name.
+  Future<String> addItemToDefaultList(CreateShoppingItemInput input) async {
+    if (state.isLoading || state.lists.isEmpty) {
+      await refresh();
+    }
+
+    ShoppingListModel? targetList;
+    for (final list in state.lists) {
+      if (!list.isArchived) {
+        targetList = list;
+        break;
+      }
+    }
+
+    if (targetList == null) {
+      await createList('Lista General');
+      if (state.lists.isEmpty) {
+        throw const ShoppingFailure('No se pudo crear la lista de compras');
+      }
+      targetList = state.lists.first;
+    }
+
+    state = state.copyWith(showArchived: false, activeListId: targetList.id);
+    await addItem(input);
+    return targetList.name;
+  }
+
   /// Updates an existing shopping item online or queues offline.
   Future<void> updateItem(
     ShoppingItemModel item,
