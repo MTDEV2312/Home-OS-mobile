@@ -1028,4 +1028,196 @@ void main() {
     expect(hh2Budgets.map((b) => b.id), ['bud-hh2']);
     expect(hh2Budgets.single.amount, 400.0);
   });
+
+  test('persists inventory items, categories, and local item ID remapping isolated by household in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertInventoryCategory(
+      CachedInventoryCategoriesCompanion.insert(
+        id: 'cat-2',
+        householdId: 'hh-1',
+        name: 'Limpieza',
+        icon: const Value('sparkles'),
+      ),
+    );
+    await db.upsertInventoryCategory(
+      CachedInventoryCategoriesCompanion.insert(
+        id: 'cat-1',
+        householdId: 'hh-1',
+        name: 'Despensa',
+        icon: const Value('package'),
+      ),
+    );
+    await db.upsertInventoryCategory(
+      CachedInventoryCategoriesCompanion.insert(
+        id: 'cat-hh2',
+        householdId: 'hh-2',
+        name: 'Botiquín',
+      ),
+    );
+
+    expect(
+      (await db.getInventoryCategoriesForHousehold('hh-1')).map((c) => c.name),
+      ['Despensa', 'Limpieza'],
+    );
+    expect(
+      (await db.getInventoryCategoriesForHousehold('hh-2')).map((c) => c.name),
+      ['Botiquín'],
+    );
+
+    await db.upsertInventoryItem(
+      CachedInventoryItemsCompanion.insert(
+        id: 'local-inv-1',
+        householdId: 'hh-1',
+        categoryId: const Value('cat-1'),
+        categoryName: const Value('Despensa'),
+        name: 'Arroz',
+        brand: const Value('Gallo'),
+        currentQuantity: 2.0,
+        unit: 'kg',
+        minimumThreshold: 1.0,
+        expirationDate: const Value('2026-12-25'),
+        location: const Value('Alacena'),
+      ),
+    );
+    await db.upsertInventoryItem(
+      CachedInventoryItemsCompanion.insert(
+        id: 'inv-hh2',
+        householdId: 'hh-2',
+        name: 'Alcohol',
+        currentQuantity: 1.0,
+        unit: 'unidades',
+        minimumThreshold: 1.0,
+      ),
+    );
+
+    final firstOpId = await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'inventory_item',
+        entityId: 'local-inv-1',
+        operation: 'CREATE',
+        payload: '{"name":"Arroz"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'inventory_item',
+        entityId: 'local-inv-1',
+        operation: 'UPDATE',
+        payload: '{"current_quantity":3}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'inventory_item',
+        entityId: 'inv-hh2',
+        operation: 'CREATE',
+        payload: '{"name":"Alcohol"}',
+      ),
+    );
+
+    final hh1Before = await db.getInventoryItemsForHousehold('hh-1');
+    expect(hh1Before.length, 1);
+    expect(hh1Before.first.brand, 'Gallo');
+    expect(hh1Before.first.currentQuantity, 2.0);
+    expect(hh1Before.first.minimumThreshold, 1.0);
+    expect(hh1Before.first.expirationDate, '2026-12-25');
+    expect(hh1Before.first.location, 'Alacena');
+    expect(hh1Before.first.categoryId, 'cat-1');
+    expect(hh1Before.first.categoryName, 'Despensa');
+    expect((await db.getInventoryItemsForHousehold('hh-2')).map((i) => i.id), [
+      'inv-hh2',
+    ]);
+
+    await db.replaceInventoryItemId(
+      localId: 'local-inv-1',
+      syncedItem: CachedInventoryItemsCompanion.insert(
+        id: 'srv-inv-1',
+        householdId: 'hh-1',
+        categoryId: const Value('cat-1'),
+        categoryName: const Value('Despensa'),
+        name: 'Arroz',
+        brand: const Value('Gallo'),
+        currentQuantity: 2.0,
+        unit: 'kg',
+        minimumThreshold: 1.0,
+        expirationDate: const Value('2026-12-25'),
+        location: const Value('Alacena'),
+      ),
+    );
+    await db.remapPendingSyncEntityId(
+      householdId: 'hh-1',
+      entityType: 'inventory_item',
+      fromEntityId: 'local-inv-1',
+      toEntityId: 'srv-inv-1',
+    );
+    await db.deletePendingSyncOperation(firstOpId);
+
+    expect((await db.getInventoryItemsForHousehold('hh-1')).map((i) => i.id), [
+      'srv-inv-1',
+    ]);
+    final remainingHh1 = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'inventory_item',
+    );
+    expect(remainingHh1.length, 1);
+    expect(remainingHh1.single.entityId, 'srv-inv-1');
+    expect(remainingHh1.single.operation, 'UPDATE');
+    expect(
+      (await db.getPendingSyncOperations(
+        'hh-2',
+        entityType: 'inventory_item',
+      )).length,
+      1,
+    );
+
+    await db.replaceInventoryDataForHousehold(
+      householdId: 'hh-1',
+      items: [
+        CachedInventoryItemsCompanion.insert(
+          id: 'item-z',
+          householdId: 'hh-1',
+          name: 'Zanahoria',
+          currentQuantity: 3.0,
+          unit: 'kg',
+          minimumThreshold: 1.0,
+        ),
+        CachedInventoryItemsCompanion.insert(
+          id: 'item-a',
+          householdId: 'hh-1',
+          name: 'Aceite',
+          currentQuantity: 1.0,
+          unit: 'litros',
+          minimumThreshold: 1.0,
+        ),
+      ],
+      categories: [
+        CachedInventoryCategoriesCompanion.insert(
+          id: 'cat-1',
+          householdId: 'hh-1',
+          name: 'Despensa',
+        ),
+      ],
+    );
+
+    expect((await db.getInventoryItemsForHousehold('hh-1')).map((i) => i.id), [
+      'item-a',
+      'item-z',
+    ]);
+    expect(
+      (await db.getInventoryCategoriesForHousehold('hh-1')).map((c) => c.id),
+      ['cat-1'],
+    );
+    expect((await db.getInventoryItemsForHousehold('hh-2')).map((i) => i.id), [
+      'inv-hh2',
+    ]);
+    expect(
+      (await db.getInventoryCategoriesForHousehold('hh-2')).map((c) => c.id),
+      ['cat-hh2'],
+    );
+  });
 }
