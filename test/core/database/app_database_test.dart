@@ -1220,4 +1220,111 @@ void main() {
       ['cat-hh2'],
     );
   });
+
+  test('deletes cached inventory item and cleans up queued sync operations in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertInventoryItem(
+      CachedInventoryItemsCompanion.insert(
+        id: 'local-inv-1',
+        householdId: 'hh-1',
+        name: 'Harina',
+        currentQuantity: 1,
+        unit: 'kg',
+        minimumThreshold: 1,
+      ),
+    );
+    await db.upsertInventoryItem(
+      CachedInventoryItemsCompanion.insert(
+        id: 'inv-keep',
+        householdId: 'hh-1',
+        name: 'Azúcar',
+        currentQuantity: 2,
+        unit: 'kg',
+        minimumThreshold: 1,
+      ),
+    );
+    await db.upsertInventoryItem(
+      CachedInventoryItemsCompanion.insert(
+        id: 'inv-hh2',
+        householdId: 'hh-2',
+        name: 'Sal',
+        currentQuantity: 1,
+        unit: 'kg',
+        minimumThreshold: 1,
+      ),
+    );
+
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'inventory_item',
+        entityId: 'local-inv-1',
+        operation: 'CREATE',
+        payload: '{"name":"Harina"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'inventory_item',
+        entityId: 'local-inv-1',
+        operation: 'UPDATE',
+        payload: '{"current_quantity":3}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'inventory_item',
+        entityId: 'inv-keep',
+        operation: 'UPDATE',
+        payload: '{"current_quantity":4}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'inventory_item',
+        entityId: 'local-inv-1',
+        operation: 'CREATE',
+        payload: '{"name":"Otro"}',
+      ),
+    );
+
+    final deletedWrongHousehold = await db.deleteInventoryItem(
+      householdId: 'hh-1',
+      itemId: 'inv-hh2',
+    );
+    expect(deletedWrongHousehold, 0);
+
+    await db.deleteInventoryItem(householdId: 'hh-1', itemId: 'local-inv-1');
+    await db.deletePendingSyncOperationsForEntity(
+      householdId: 'hh-1',
+      entityType: 'inventory_item',
+      entityId: 'local-inv-1',
+    );
+
+    expect((await db.getInventoryItemsForHousehold('hh-1')).map((i) => i.id), [
+      'inv-keep',
+    ]);
+    expect((await db.getInventoryItemsForHousehold('hh-2')).map((i) => i.id), [
+      'inv-hh2',
+    ]);
+
+    final remainingHh1 = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'inventory_item',
+    );
+    expect(remainingHh1, hasLength(1));
+    expect(remainingHh1.single.entityId, 'inv-keep');
+
+    final remainingHh2 = await db.getPendingSyncOperations(
+      'hh-2',
+      entityType: 'inventory_item',
+    );
+    expect(remainingHh2, hasLength(1));
+    expect(remainingHh2.single.entityId, 'local-inv-1');
+  });
 }
