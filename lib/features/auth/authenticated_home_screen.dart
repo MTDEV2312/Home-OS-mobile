@@ -182,6 +182,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 icon: const Icon(Icons.receipt_long_outlined),
                                 label: const Text('Gastos'),
                               ),
+                              OutlinedButton.icon(
+                                key: const Key('open_inventory_button'),
+                                onPressed: () => context.go('/inventory'),
+                                icon: const Icon(Icons.inventory_2_outlined),
+                                label: const Text('Inventario'),
+                              ),
                             ],
                           ),
                         ],
