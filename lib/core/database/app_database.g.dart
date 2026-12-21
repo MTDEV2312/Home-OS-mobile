@@ -3615,6 +3615,1168 @@ class CachedShoppingListItemsCompanion
   }
 }
 
+class $CachedInventoryCategoriesTable extends CachedInventoryCategories
+    with TableInfo<$CachedInventoryCategoriesTable, CachedInventoryCategory> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedInventoryCategoriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _householdIdMeta = const VerificationMeta(
+    'householdId',
+  );
+  @override
+  late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
+    'household_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _iconMeta = const VerificationMeta('icon');
+  @override
+  late final GeneratedColumn<String> icon = GeneratedColumn<String>(
+    'icon',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    householdId,
+    name,
+    icon,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_inventory_categories';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedInventoryCategory> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('household_id')) {
+      context.handle(
+        _householdIdMeta,
+        householdId.isAcceptableOrUnknown(
+          data['household_id']!,
+          _householdIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('icon')) {
+      context.handle(
+        _iconMeta,
+        icon.isAcceptableOrUnknown(data['icon']!, _iconMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CachedInventoryCategory map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedInventoryCategory(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      householdId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}household_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      icon: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}icon'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+    );
+  }
+
+  @override
+  $CachedInventoryCategoriesTable createAlias(String alias) {
+    return $CachedInventoryCategoriesTable(attachedDatabase, alias);
+  }
+}
+
+class CachedInventoryCategory extends DataClass
+    implements Insertable<CachedInventoryCategory> {
+  final String id;
+  final String householdId;
+  final String name;
+  final String? icon;
+  final DateTime? createdAt;
+  const CachedInventoryCategory({
+    required this.id,
+    required this.householdId,
+    required this.name,
+    this.icon,
+    this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['household_id'] = Variable<String>(householdId);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || icon != null) {
+      map['icon'] = Variable<String>(icon);
+    }
+    if (!nullToAbsent || createdAt != null) {
+      map['created_at'] = Variable<DateTime>(createdAt);
+    }
+    return map;
+  }
+
+  CachedInventoryCategoriesCompanion toCompanion(bool nullToAbsent) {
+    return CachedInventoryCategoriesCompanion(
+      id: Value(id),
+      householdId: Value(householdId),
+      name: Value(name),
+      icon: icon == null && nullToAbsent ? const Value.absent() : Value(icon),
+      createdAt: createdAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdAt),
+    );
+  }
+
+  factory CachedInventoryCategory.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedInventoryCategory(
+      id: serializer.fromJson<String>(json['id']),
+      householdId: serializer.fromJson<String>(json['householdId']),
+      name: serializer.fromJson<String>(json['name']),
+      icon: serializer.fromJson<String?>(json['icon']),
+      createdAt: serializer.fromJson<DateTime?>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'householdId': serializer.toJson<String>(householdId),
+      'name': serializer.toJson<String>(name),
+      'icon': serializer.toJson<String?>(icon),
+      'createdAt': serializer.toJson<DateTime?>(createdAt),
+    };
+  }
+
+  CachedInventoryCategory copyWith({
+    String? id,
+    String? householdId,
+    String? name,
+    Value<String?> icon = const Value.absent(),
+    Value<DateTime?> createdAt = const Value.absent(),
+  }) => CachedInventoryCategory(
+    id: id ?? this.id,
+    householdId: householdId ?? this.householdId,
+    name: name ?? this.name,
+    icon: icon.present ? icon.value : this.icon,
+    createdAt: createdAt.present ? createdAt.value : this.createdAt,
+  );
+  CachedInventoryCategory copyWithCompanion(
+    CachedInventoryCategoriesCompanion data,
+  ) {
+    return CachedInventoryCategory(
+      id: data.id.present ? data.id.value : this.id,
+      householdId: data.householdId.present
+          ? data.householdId.value
+          : this.householdId,
+      name: data.name.present ? data.name.value : this.name,
+      icon: data.icon.present ? data.icon.value : this.icon,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedInventoryCategory(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('name: $name, ')
+          ..write('icon: $icon, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, householdId, name, icon, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedInventoryCategory &&
+          other.id == this.id &&
+          other.householdId == this.householdId &&
+          other.name == this.name &&
+          other.icon == this.icon &&
+          other.createdAt == this.createdAt);
+}
+
+class CachedInventoryCategoriesCompanion
+    extends UpdateCompanion<CachedInventoryCategory> {
+  final Value<String> id;
+  final Value<String> householdId;
+  final Value<String> name;
+  final Value<String?> icon;
+  final Value<DateTime?> createdAt;
+  final Value<int> rowid;
+  const CachedInventoryCategoriesCompanion({
+    this.id = const Value.absent(),
+    this.householdId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.icon = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedInventoryCategoriesCompanion.insert({
+    required String id,
+    required String householdId,
+    required String name,
+    this.icon = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       householdId = Value(householdId),
+       name = Value(name);
+  static Insertable<CachedInventoryCategory> custom({
+    Expression<String>? id,
+    Expression<String>? householdId,
+    Expression<String>? name,
+    Expression<String>? icon,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (householdId != null) 'household_id': householdId,
+      if (name != null) 'name': name,
+      if (icon != null) 'icon': icon,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedInventoryCategoriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? householdId,
+    Value<String>? name,
+    Value<String?>? icon,
+    Value<DateTime?>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return CachedInventoryCategoriesCompanion(
+      id: id ?? this.id,
+      householdId: householdId ?? this.householdId,
+      name: name ?? this.name,
+      icon: icon ?? this.icon,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (householdId.present) {
+      map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (icon.present) {
+      map['icon'] = Variable<String>(icon.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedInventoryCategoriesCompanion(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('name: $name, ')
+          ..write('icon: $icon, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CachedInventoryItemsTable extends CachedInventoryItems
+    with TableInfo<$CachedInventoryItemsTable, CachedInventoryItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedInventoryItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _householdIdMeta = const VerificationMeta(
+    'householdId',
+  );
+  @override
+  late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
+    'household_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryIdMeta = const VerificationMeta(
+    'categoryId',
+  );
+  @override
+  late final GeneratedColumn<String> categoryId = GeneratedColumn<String>(
+    'category_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _categoryNameMeta = const VerificationMeta(
+    'categoryName',
+  );
+  @override
+  late final GeneratedColumn<String> categoryName = GeneratedColumn<String>(
+    'category_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _brandMeta = const VerificationMeta('brand');
+  @override
+  late final GeneratedColumn<String> brand = GeneratedColumn<String>(
+    'brand',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _currentQuantityMeta = const VerificationMeta(
+    'currentQuantity',
+  );
+  @override
+  late final GeneratedColumn<double> currentQuantity = GeneratedColumn<double>(
+    'current_quantity',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _unitMeta = const VerificationMeta('unit');
+  @override
+  late final GeneratedColumn<String> unit = GeneratedColumn<String>(
+    'unit',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _minimumThresholdMeta = const VerificationMeta(
+    'minimumThreshold',
+  );
+  @override
+  late final GeneratedColumn<double> minimumThreshold = GeneratedColumn<double>(
+    'minimum_threshold',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _expirationDateMeta = const VerificationMeta(
+    'expirationDate',
+  );
+  @override
+  late final GeneratedColumn<String> expirationDate = GeneratedColumn<String>(
+    'expiration_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _locationMeta = const VerificationMeta(
+    'location',
+  );
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+    'location',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastRestockedAtMeta = const VerificationMeta(
+    'lastRestockedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastRestockedAt =
+      GeneratedColumn<DateTime>(
+        'last_restocked_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    householdId,
+    categoryId,
+    categoryName,
+    name,
+    brand,
+    currentQuantity,
+    unit,
+    minimumThreshold,
+    expirationDate,
+    location,
+    lastRestockedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_inventory_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedInventoryItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('household_id')) {
+      context.handle(
+        _householdIdMeta,
+        householdId.isAcceptableOrUnknown(
+          data['household_id']!,
+          _householdIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('category_id')) {
+      context.handle(
+        _categoryIdMeta,
+        categoryId.isAcceptableOrUnknown(data['category_id']!, _categoryIdMeta),
+      );
+    }
+    if (data.containsKey('category_name')) {
+      context.handle(
+        _categoryNameMeta,
+        categoryName.isAcceptableOrUnknown(
+          data['category_name']!,
+          _categoryNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('brand')) {
+      context.handle(
+        _brandMeta,
+        brand.isAcceptableOrUnknown(data['brand']!, _brandMeta),
+      );
+    }
+    if (data.containsKey('current_quantity')) {
+      context.handle(
+        _currentQuantityMeta,
+        currentQuantity.isAcceptableOrUnknown(
+          data['current_quantity']!,
+          _currentQuantityMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_currentQuantityMeta);
+    }
+    if (data.containsKey('unit')) {
+      context.handle(
+        _unitMeta,
+        unit.isAcceptableOrUnknown(data['unit']!, _unitMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_unitMeta);
+    }
+    if (data.containsKey('minimum_threshold')) {
+      context.handle(
+        _minimumThresholdMeta,
+        minimumThreshold.isAcceptableOrUnknown(
+          data['minimum_threshold']!,
+          _minimumThresholdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_minimumThresholdMeta);
+    }
+    if (data.containsKey('expiration_date')) {
+      context.handle(
+        _expirationDateMeta,
+        expirationDate.isAcceptableOrUnknown(
+          data['expiration_date']!,
+          _expirationDateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('location')) {
+      context.handle(
+        _locationMeta,
+        location.isAcceptableOrUnknown(data['location']!, _locationMeta),
+      );
+    }
+    if (data.containsKey('last_restocked_at')) {
+      context.handle(
+        _lastRestockedAtMeta,
+        lastRestockedAt.isAcceptableOrUnknown(
+          data['last_restocked_at']!,
+          _lastRestockedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CachedInventoryItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedInventoryItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      householdId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}household_id'],
+      )!,
+      categoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_id'],
+      ),
+      categoryName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_name'],
+      ),
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      brand: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}brand'],
+      ),
+      currentQuantity: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}current_quantity'],
+      )!,
+      unit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}unit'],
+      )!,
+      minimumThreshold: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}minimum_threshold'],
+      )!,
+      expirationDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}expiration_date'],
+      ),
+      location: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}location'],
+      ),
+      lastRestockedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_restocked_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+    );
+  }
+
+  @override
+  $CachedInventoryItemsTable createAlias(String alias) {
+    return $CachedInventoryItemsTable(attachedDatabase, alias);
+  }
+}
+
+class CachedInventoryItem extends DataClass
+    implements Insertable<CachedInventoryItem> {
+  final String id;
+  final String householdId;
+  final String? categoryId;
+  final String? categoryName;
+  final String name;
+  final String? brand;
+  final double currentQuantity;
+  final String unit;
+  final double minimumThreshold;
+  final String? expirationDate;
+  final String? location;
+  final DateTime? lastRestockedAt;
+  final DateTime? createdAt;
+  const CachedInventoryItem({
+    required this.id,
+    required this.householdId,
+    this.categoryId,
+    this.categoryName,
+    required this.name,
+    this.brand,
+    required this.currentQuantity,
+    required this.unit,
+    required this.minimumThreshold,
+    this.expirationDate,
+    this.location,
+    this.lastRestockedAt,
+    this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['household_id'] = Variable<String>(householdId);
+    if (!nullToAbsent || categoryId != null) {
+      map['category_id'] = Variable<String>(categoryId);
+    }
+    if (!nullToAbsent || categoryName != null) {
+      map['category_name'] = Variable<String>(categoryName);
+    }
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || brand != null) {
+      map['brand'] = Variable<String>(brand);
+    }
+    map['current_quantity'] = Variable<double>(currentQuantity);
+    map['unit'] = Variable<String>(unit);
+    map['minimum_threshold'] = Variable<double>(minimumThreshold);
+    if (!nullToAbsent || expirationDate != null) {
+      map['expiration_date'] = Variable<String>(expirationDate);
+    }
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
+    }
+    if (!nullToAbsent || lastRestockedAt != null) {
+      map['last_restocked_at'] = Variable<DateTime>(lastRestockedAt);
+    }
+    if (!nullToAbsent || createdAt != null) {
+      map['created_at'] = Variable<DateTime>(createdAt);
+    }
+    return map;
+  }
+
+  CachedInventoryItemsCompanion toCompanion(bool nullToAbsent) {
+    return CachedInventoryItemsCompanion(
+      id: Value(id),
+      householdId: Value(householdId),
+      categoryId: categoryId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryId),
+      categoryName: categoryName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryName),
+      name: Value(name),
+      brand: brand == null && nullToAbsent
+          ? const Value.absent()
+          : Value(brand),
+      currentQuantity: Value(currentQuantity),
+      unit: Value(unit),
+      minimumThreshold: Value(minimumThreshold),
+      expirationDate: expirationDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(expirationDate),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
+      lastRestockedAt: lastRestockedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastRestockedAt),
+      createdAt: createdAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdAt),
+    );
+  }
+
+  factory CachedInventoryItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedInventoryItem(
+      id: serializer.fromJson<String>(json['id']),
+      householdId: serializer.fromJson<String>(json['householdId']),
+      categoryId: serializer.fromJson<String?>(json['categoryId']),
+      categoryName: serializer.fromJson<String?>(json['categoryName']),
+      name: serializer.fromJson<String>(json['name']),
+      brand: serializer.fromJson<String?>(json['brand']),
+      currentQuantity: serializer.fromJson<double>(json['currentQuantity']),
+      unit: serializer.fromJson<String>(json['unit']),
+      minimumThreshold: serializer.fromJson<double>(json['minimumThreshold']),
+      expirationDate: serializer.fromJson<String?>(json['expirationDate']),
+      location: serializer.fromJson<String?>(json['location']),
+      lastRestockedAt: serializer.fromJson<DateTime?>(json['lastRestockedAt']),
+      createdAt: serializer.fromJson<DateTime?>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'householdId': serializer.toJson<String>(householdId),
+      'categoryId': serializer.toJson<String?>(categoryId),
+      'categoryName': serializer.toJson<String?>(categoryName),
+      'name': serializer.toJson<String>(name),
+      'brand': serializer.toJson<String?>(brand),
+      'currentQuantity': serializer.toJson<double>(currentQuantity),
+      'unit': serializer.toJson<String>(unit),
+      'minimumThreshold': serializer.toJson<double>(minimumThreshold),
+      'expirationDate': serializer.toJson<String?>(expirationDate),
+      'location': serializer.toJson<String?>(location),
+      'lastRestockedAt': serializer.toJson<DateTime?>(lastRestockedAt),
+      'createdAt': serializer.toJson<DateTime?>(createdAt),
+    };
+  }
+
+  CachedInventoryItem copyWith({
+    String? id,
+    String? householdId,
+    Value<String?> categoryId = const Value.absent(),
+    Value<String?> categoryName = const Value.absent(),
+    String? name,
+    Value<String?> brand = const Value.absent(),
+    double? currentQuantity,
+    String? unit,
+    double? minimumThreshold,
+    Value<String?> expirationDate = const Value.absent(),
+    Value<String?> location = const Value.absent(),
+    Value<DateTime?> lastRestockedAt = const Value.absent(),
+    Value<DateTime?> createdAt = const Value.absent(),
+  }) => CachedInventoryItem(
+    id: id ?? this.id,
+    householdId: householdId ?? this.householdId,
+    categoryId: categoryId.present ? categoryId.value : this.categoryId,
+    categoryName: categoryName.present ? categoryName.value : this.categoryName,
+    name: name ?? this.name,
+    brand: brand.present ? brand.value : this.brand,
+    currentQuantity: currentQuantity ?? this.currentQuantity,
+    unit: unit ?? this.unit,
+    minimumThreshold: minimumThreshold ?? this.minimumThreshold,
+    expirationDate: expirationDate.present
+        ? expirationDate.value
+        : this.expirationDate,
+    location: location.present ? location.value : this.location,
+    lastRestockedAt: lastRestockedAt.present
+        ? lastRestockedAt.value
+        : this.lastRestockedAt,
+    createdAt: createdAt.present ? createdAt.value : this.createdAt,
+  );
+  CachedInventoryItem copyWithCompanion(CachedInventoryItemsCompanion data) {
+    return CachedInventoryItem(
+      id: data.id.present ? data.id.value : this.id,
+      householdId: data.householdId.present
+          ? data.householdId.value
+          : this.householdId,
+      categoryId: data.categoryId.present
+          ? data.categoryId.value
+          : this.categoryId,
+      categoryName: data.categoryName.present
+          ? data.categoryName.value
+          : this.categoryName,
+      name: data.name.present ? data.name.value : this.name,
+      brand: data.brand.present ? data.brand.value : this.brand,
+      currentQuantity: data.currentQuantity.present
+          ? data.currentQuantity.value
+          : this.currentQuantity,
+      unit: data.unit.present ? data.unit.value : this.unit,
+      minimumThreshold: data.minimumThreshold.present
+          ? data.minimumThreshold.value
+          : this.minimumThreshold,
+      expirationDate: data.expirationDate.present
+          ? data.expirationDate.value
+          : this.expirationDate,
+      location: data.location.present ? data.location.value : this.location,
+      lastRestockedAt: data.lastRestockedAt.present
+          ? data.lastRestockedAt.value
+          : this.lastRestockedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedInventoryItem(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('categoryName: $categoryName, ')
+          ..write('name: $name, ')
+          ..write('brand: $brand, ')
+          ..write('currentQuantity: $currentQuantity, ')
+          ..write('unit: $unit, ')
+          ..write('minimumThreshold: $minimumThreshold, ')
+          ..write('expirationDate: $expirationDate, ')
+          ..write('location: $location, ')
+          ..write('lastRestockedAt: $lastRestockedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    householdId,
+    categoryId,
+    categoryName,
+    name,
+    brand,
+    currentQuantity,
+    unit,
+    minimumThreshold,
+    expirationDate,
+    location,
+    lastRestockedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedInventoryItem &&
+          other.id == this.id &&
+          other.householdId == this.householdId &&
+          other.categoryId == this.categoryId &&
+          other.categoryName == this.categoryName &&
+          other.name == this.name &&
+          other.brand == this.brand &&
+          other.currentQuantity == this.currentQuantity &&
+          other.unit == this.unit &&
+          other.minimumThreshold == this.minimumThreshold &&
+          other.expirationDate == this.expirationDate &&
+          other.location == this.location &&
+          other.lastRestockedAt == this.lastRestockedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class CachedInventoryItemsCompanion
+    extends UpdateCompanion<CachedInventoryItem> {
+  final Value<String> id;
+  final Value<String> householdId;
+  final Value<String?> categoryId;
+  final Value<String?> categoryName;
+  final Value<String> name;
+  final Value<String?> brand;
+  final Value<double> currentQuantity;
+  final Value<String> unit;
+  final Value<double> minimumThreshold;
+  final Value<String?> expirationDate;
+  final Value<String?> location;
+  final Value<DateTime?> lastRestockedAt;
+  final Value<DateTime?> createdAt;
+  final Value<int> rowid;
+  const CachedInventoryItemsCompanion({
+    this.id = const Value.absent(),
+    this.householdId = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.categoryName = const Value.absent(),
+    this.name = const Value.absent(),
+    this.brand = const Value.absent(),
+    this.currentQuantity = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.minimumThreshold = const Value.absent(),
+    this.expirationDate = const Value.absent(),
+    this.location = const Value.absent(),
+    this.lastRestockedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedInventoryItemsCompanion.insert({
+    required String id,
+    required String householdId,
+    this.categoryId = const Value.absent(),
+    this.categoryName = const Value.absent(),
+    required String name,
+    this.brand = const Value.absent(),
+    required double currentQuantity,
+    required String unit,
+    required double minimumThreshold,
+    this.expirationDate = const Value.absent(),
+    this.location = const Value.absent(),
+    this.lastRestockedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       householdId = Value(householdId),
+       name = Value(name),
+       currentQuantity = Value(currentQuantity),
+       unit = Value(unit),
+       minimumThreshold = Value(minimumThreshold);
+  static Insertable<CachedInventoryItem> custom({
+    Expression<String>? id,
+    Expression<String>? householdId,
+    Expression<String>? categoryId,
+    Expression<String>? categoryName,
+    Expression<String>? name,
+    Expression<String>? brand,
+    Expression<double>? currentQuantity,
+    Expression<String>? unit,
+    Expression<double>? minimumThreshold,
+    Expression<String>? expirationDate,
+    Expression<String>? location,
+    Expression<DateTime>? lastRestockedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (householdId != null) 'household_id': householdId,
+      if (categoryId != null) 'category_id': categoryId,
+      if (categoryName != null) 'category_name': categoryName,
+      if (name != null) 'name': name,
+      if (brand != null) 'brand': brand,
+      if (currentQuantity != null) 'current_quantity': currentQuantity,
+      if (unit != null) 'unit': unit,
+      if (minimumThreshold != null) 'minimum_threshold': minimumThreshold,
+      if (expirationDate != null) 'expiration_date': expirationDate,
+      if (location != null) 'location': location,
+      if (lastRestockedAt != null) 'last_restocked_at': lastRestockedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedInventoryItemsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? householdId,
+    Value<String?>? categoryId,
+    Value<String?>? categoryName,
+    Value<String>? name,
+    Value<String?>? brand,
+    Value<double>? currentQuantity,
+    Value<String>? unit,
+    Value<double>? minimumThreshold,
+    Value<String?>? expirationDate,
+    Value<String?>? location,
+    Value<DateTime?>? lastRestockedAt,
+    Value<DateTime?>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return CachedInventoryItemsCompanion(
+      id: id ?? this.id,
+      householdId: householdId ?? this.householdId,
+      categoryId: categoryId ?? this.categoryId,
+      categoryName: categoryName ?? this.categoryName,
+      name: name ?? this.name,
+      brand: brand ?? this.brand,
+      currentQuantity: currentQuantity ?? this.currentQuantity,
+      unit: unit ?? this.unit,
+      minimumThreshold: minimumThreshold ?? this.minimumThreshold,
+      expirationDate: expirationDate ?? this.expirationDate,
+      location: location ?? this.location,
+      lastRestockedAt: lastRestockedAt ?? this.lastRestockedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (householdId.present) {
+      map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (categoryId.present) {
+      map['category_id'] = Variable<String>(categoryId.value);
+    }
+    if (categoryName.present) {
+      map['category_name'] = Variable<String>(categoryName.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (brand.present) {
+      map['brand'] = Variable<String>(brand.value);
+    }
+    if (currentQuantity.present) {
+      map['current_quantity'] = Variable<double>(currentQuantity.value);
+    }
+    if (unit.present) {
+      map['unit'] = Variable<String>(unit.value);
+    }
+    if (minimumThreshold.present) {
+      map['minimum_threshold'] = Variable<double>(minimumThreshold.value);
+    }
+    if (expirationDate.present) {
+      map['expiration_date'] = Variable<String>(expirationDate.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
+    if (lastRestockedAt.present) {
+      map['last_restocked_at'] = Variable<DateTime>(lastRestockedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedInventoryItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('categoryName: $categoryName, ')
+          ..write('name: $name, ')
+          ..write('brand: $brand, ')
+          ..write('currentQuantity: $currentQuantity, ')
+          ..write('unit: $unit, ')
+          ..write('minimumThreshold: $minimumThreshold, ')
+          ..write('expirationDate: $expirationDate, ')
+          ..write('location: $location, ')
+          ..write('lastRestockedAt: $lastRestockedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $PendingSyncOperationsTable extends PendingSyncOperations
     with TableInfo<$PendingSyncOperationsTable, PendingSyncOperation> {
   @override
@@ -4091,6 +5253,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $CachedShoppingListsTable(this);
   late final $CachedShoppingListItemsTable cachedShoppingListItems =
       $CachedShoppingListItemsTable(this);
+  late final $CachedInventoryCategoriesTable cachedInventoryCategories =
+      $CachedInventoryCategoriesTable(this);
+  late final $CachedInventoryItemsTable cachedInventoryItems =
+      $CachedInventoryItemsTable(this);
   late final $PendingSyncOperationsTable pendingSyncOperations =
       $PendingSyncOperationsTable(this);
   @override
@@ -4105,6 +5271,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedBudgets,
     cachedShoppingLists,
     cachedShoppingListItems,
+    cachedInventoryCategories,
+    cachedInventoryItems,
     pendingSyncOperations,
   ];
 }
@@ -6058,6 +7226,632 @@ typedef $$CachedShoppingListItemsTableProcessedTableManager =
       CachedShoppingListItem,
       PrefetchHooks Function()
     >;
+typedef $$CachedInventoryCategoriesTableCreateCompanionBuilder =
+    CachedInventoryCategoriesCompanion Function({
+      required String id,
+      required String householdId,
+      required String name,
+      Value<String?> icon,
+      Value<DateTime?> createdAt,
+      Value<int> rowid,
+    });
+typedef $$CachedInventoryCategoriesTableUpdateCompanionBuilder =
+    CachedInventoryCategoriesCompanion Function({
+      Value<String> id,
+      Value<String> householdId,
+      Value<String> name,
+      Value<String?> icon,
+      Value<DateTime?> createdAt,
+      Value<int> rowid,
+    });
+
+class $$CachedInventoryCategoriesTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedInventoryCategoriesTable> {
+  $$CachedInventoryCategoriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedInventoryCategoriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedInventoryCategoriesTable> {
+  $$CachedInventoryCategoriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedInventoryCategoriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedInventoryCategoriesTable> {
+  $$CachedInventoryCategoriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get icon =>
+      $composableBuilder(column: $table.icon, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$CachedInventoryCategoriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedInventoryCategoriesTable,
+          CachedInventoryCategory,
+          $$CachedInventoryCategoriesTableFilterComposer,
+          $$CachedInventoryCategoriesTableOrderingComposer,
+          $$CachedInventoryCategoriesTableAnnotationComposer,
+          $$CachedInventoryCategoriesTableCreateCompanionBuilder,
+          $$CachedInventoryCategoriesTableUpdateCompanionBuilder,
+          (
+            CachedInventoryCategory,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedInventoryCategoriesTable,
+              CachedInventoryCategory
+            >,
+          ),
+          CachedInventoryCategory,
+          PrefetchHooks Function()
+        > {
+  $$CachedInventoryCategoriesTableTableManager(
+    _$AppDatabase db,
+    $CachedInventoryCategoriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedInventoryCategoriesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$CachedInventoryCategoriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CachedInventoryCategoriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> householdId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> icon = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedInventoryCategoriesCompanion(
+                id: id,
+                householdId: householdId,
+                name: name,
+                icon: icon,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String householdId,
+                required String name,
+                Value<String?> icon = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedInventoryCategoriesCompanion.insert(
+                id: id,
+                householdId: householdId,
+                name: name,
+                icon: icon,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $CachedInventoryCategoriesTable,
+                    CachedInventoryCategory
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedInventoryCategoriesTable,
+                    CachedInventoryCategory
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedInventoryCategoriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedInventoryCategoriesTable,
+      CachedInventoryCategory,
+      $$CachedInventoryCategoriesTableFilterComposer,
+      $$CachedInventoryCategoriesTableOrderingComposer,
+      $$CachedInventoryCategoriesTableAnnotationComposer,
+      $$CachedInventoryCategoriesTableCreateCompanionBuilder,
+      $$CachedInventoryCategoriesTableUpdateCompanionBuilder,
+      (
+        CachedInventoryCategory,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedInventoryCategoriesTable,
+          CachedInventoryCategory
+        >,
+      ),
+      CachedInventoryCategory,
+      PrefetchHooks Function()
+    >;
+typedef $$CachedInventoryItemsTableCreateCompanionBuilder =
+    CachedInventoryItemsCompanion Function({
+      required String id,
+      required String householdId,
+      Value<String?> categoryId,
+      Value<String?> categoryName,
+      required String name,
+      Value<String?> brand,
+      required double currentQuantity,
+      required String unit,
+      required double minimumThreshold,
+      Value<String?> expirationDate,
+      Value<String?> location,
+      Value<DateTime?> lastRestockedAt,
+      Value<DateTime?> createdAt,
+      Value<int> rowid,
+    });
+typedef $$CachedInventoryItemsTableUpdateCompanionBuilder =
+    CachedInventoryItemsCompanion Function({
+      Value<String> id,
+      Value<String> householdId,
+      Value<String?> categoryId,
+      Value<String?> categoryName,
+      Value<String> name,
+      Value<String?> brand,
+      Value<double> currentQuantity,
+      Value<String> unit,
+      Value<double> minimumThreshold,
+      Value<String?> expirationDate,
+      Value<String?> location,
+      Value<DateTime?> lastRestockedAt,
+      Value<DateTime?> createdAt,
+      Value<int> rowid,
+    });
+
+class $$CachedInventoryItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedInventoryItemsTable> {
+  $$CachedInventoryItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get categoryName => $composableBuilder(
+    column: $table.categoryName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get brand => $composableBuilder(
+    column: $table.brand,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get currentQuantity => $composableBuilder(
+    column: $table.currentQuantity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get minimumThreshold => $composableBuilder(
+    column: $table.minimumThreshold,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get expirationDate => $composableBuilder(
+    column: $table.expirationDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastRestockedAt => $composableBuilder(
+    column: $table.lastRestockedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedInventoryItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedInventoryItemsTable> {
+  $$CachedInventoryItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryName => $composableBuilder(
+    column: $table.categoryName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get brand => $composableBuilder(
+    column: $table.brand,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get currentQuantity => $composableBuilder(
+    column: $table.currentQuantity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get minimumThreshold => $composableBuilder(
+    column: $table.minimumThreshold,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get expirationDate => $composableBuilder(
+    column: $table.expirationDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastRestockedAt => $composableBuilder(
+    column: $table.lastRestockedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedInventoryItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedInventoryItemsTable> {
+  $$CachedInventoryItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get categoryName => $composableBuilder(
+    column: $table.categoryName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get brand =>
+      $composableBuilder(column: $table.brand, builder: (column) => column);
+
+  GeneratedColumn<double> get currentQuantity => $composableBuilder(
+    column: $table.currentQuantity,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get unit =>
+      $composableBuilder(column: $table.unit, builder: (column) => column);
+
+  GeneratedColumn<double> get minimumThreshold => $composableBuilder(
+    column: $table.minimumThreshold,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get expirationDate => $composableBuilder(
+    column: $table.expirationDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastRestockedAt => $composableBuilder(
+    column: $table.lastRestockedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$CachedInventoryItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedInventoryItemsTable,
+          CachedInventoryItem,
+          $$CachedInventoryItemsTableFilterComposer,
+          $$CachedInventoryItemsTableOrderingComposer,
+          $$CachedInventoryItemsTableAnnotationComposer,
+          $$CachedInventoryItemsTableCreateCompanionBuilder,
+          $$CachedInventoryItemsTableUpdateCompanionBuilder,
+          (
+            CachedInventoryItem,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedInventoryItemsTable,
+              CachedInventoryItem
+            >,
+          ),
+          CachedInventoryItem,
+          PrefetchHooks Function()
+        > {
+  $$CachedInventoryItemsTableTableManager(
+    _$AppDatabase db,
+    $CachedInventoryItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedInventoryItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedInventoryItemsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CachedInventoryItemsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> householdId = const Value.absent(),
+                Value<String?> categoryId = const Value.absent(),
+                Value<String?> categoryName = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> brand = const Value.absent(),
+                Value<double> currentQuantity = const Value.absent(),
+                Value<String> unit = const Value.absent(),
+                Value<double> minimumThreshold = const Value.absent(),
+                Value<String?> expirationDate = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<DateTime?> lastRestockedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedInventoryItemsCompanion(
+                id: id,
+                householdId: householdId,
+                categoryId: categoryId,
+                categoryName: categoryName,
+                name: name,
+                brand: brand,
+                currentQuantity: currentQuantity,
+                unit: unit,
+                minimumThreshold: minimumThreshold,
+                expirationDate: expirationDate,
+                location: location,
+                lastRestockedAt: lastRestockedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String householdId,
+                Value<String?> categoryId = const Value.absent(),
+                Value<String?> categoryName = const Value.absent(),
+                required String name,
+                Value<String?> brand = const Value.absent(),
+                required double currentQuantity,
+                required String unit,
+                required double minimumThreshold,
+                Value<String?> expirationDate = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<DateTime?> lastRestockedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedInventoryItemsCompanion.insert(
+                id: id,
+                householdId: householdId,
+                categoryId: categoryId,
+                categoryName: categoryName,
+                name: name,
+                brand: brand,
+                currentQuantity: currentQuantity,
+                unit: unit,
+                minimumThreshold: minimumThreshold,
+                expirationDate: expirationDate,
+                location: location,
+                lastRestockedAt: lastRestockedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedInventoryItemsTable, CachedInventoryItem>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedInventoryItemsTable,
+                    CachedInventoryItem
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedInventoryItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedInventoryItemsTable,
+      CachedInventoryItem,
+      $$CachedInventoryItemsTableFilterComposer,
+      $$CachedInventoryItemsTableOrderingComposer,
+      $$CachedInventoryItemsTableAnnotationComposer,
+      $$CachedInventoryItemsTableCreateCompanionBuilder,
+      $$CachedInventoryItemsTableUpdateCompanionBuilder,
+      (
+        CachedInventoryItem,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedInventoryItemsTable,
+          CachedInventoryItem
+        >,
+      ),
+      CachedInventoryItem,
+      PrefetchHooks Function()
+    >;
 typedef $$PendingSyncOperationsTableCreateCompanionBuilder =
     PendingSyncOperationsCompanion Function({
       Value<int> id,
@@ -6349,6 +8143,13 @@ class $AppDatabaseManager {
         _db,
         _db.cachedShoppingListItems,
       );
+  $$CachedInventoryCategoriesTableTableManager get cachedInventoryCategories =>
+      $$CachedInventoryCategoriesTableTableManager(
+        _db,
+        _db.cachedInventoryCategories,
+      );
+  $$CachedInventoryItemsTableTableManager get cachedInventoryItems =>
+      $$CachedInventoryItemsTableTableManager(_db, _db.cachedInventoryItems);
   $$PendingSyncOperationsTableTableManager get pendingSyncOperations =>
       $$PendingSyncOperationsTableTableManager(_db, _db.pendingSyncOperations);
 }

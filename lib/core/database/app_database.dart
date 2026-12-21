@@ -110,6 +110,38 @@ class CachedShoppingListItems extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Cached inventory categories scoped by `household_id`.
+class CachedInventoryCategories extends Table {
+  TextColumn get id => text()();
+  TextColumn get householdId => text()();
+  TextColumn get name => text()();
+  TextColumn get icon => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Cached inventory items scoped by `household_id`.
+class CachedInventoryItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get householdId => text()();
+  TextColumn get categoryId => text().nullable()();
+  TextColumn get categoryName => text().nullable()();
+  TextColumn get name => text()();
+  TextColumn get brand => text().nullable()();
+  RealColumn get currentQuantity => real()();
+  TextColumn get unit => text()();
+  RealColumn get minimumThreshold => real()();
+  TextColumn get expirationDate => text().nullable()();
+  TextColumn get location => text().nullable()();
+  DateTimeColumn get lastRestockedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Generic FIFO offline mutation queue scoped by `household_id`.
 class PendingSyncOperations extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -131,6 +163,8 @@ class PendingSyncOperations extends Table {
     CachedBudgets,
     CachedShoppingLists,
     CachedShoppingListItems,
+    CachedInventoryCategories,
+    CachedInventoryItems,
     PendingSyncOperations,
   ],
 )
@@ -142,7 +176,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -162,6 +196,10 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(cachedExpenses, cachedExpenses.payerId);
         await m.addColumn(cachedExpenses, cachedExpenses.categoryId);
         await m.createTable(cachedExpenseCategories);
+      }
+      if (from < 5) {
+        await m.createTable(cachedInventoryCategories);
+        await m.createTable(cachedInventoryItems);
       }
     },
   );
@@ -603,6 +641,72 @@ class AppDatabase extends _$AppDatabase {
           await deletePendingSyncOperation(op.id);
         }
       }
+    });
+  }
+
+  /// Replaces cached inventory items and categories for [householdId].
+  Future<void> replaceInventoryDataForHousehold({
+    required String householdId,
+    required List<CachedInventoryItemsCompanion> items,
+    required List<CachedInventoryCategoriesCompanion> categories,
+  }) {
+    return transaction(() async {
+      await (delete(
+        cachedInventoryItems,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedInventoryCategories,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await batch((b) {
+        if (categories.isNotEmpty) {
+          b.insertAll(cachedInventoryCategories, categories);
+        }
+        if (items.isNotEmpty) b.insertAll(cachedInventoryItems, items);
+      });
+    });
+  }
+
+  /// Inserts or updates a single inventory item in the local cache.
+  Future<void> upsertInventoryItem(CachedInventoryItemsCompanion item) {
+    return into(cachedInventoryItems).insertOnConflictUpdate(item);
+  }
+
+  /// Inserts or updates a single inventory category in the local cache.
+  Future<void> upsertInventoryCategory(
+    CachedInventoryCategoriesCompanion category,
+  ) {
+    return into(cachedInventoryCategories).insertOnConflictUpdate(category);
+  }
+
+  /// Returns cached inventory items for [householdId] sorted by name.
+  Future<List<CachedInventoryItem>> getInventoryItemsForHousehold(
+    String householdId,
+  ) {
+    return (select(cachedInventoryItems)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+  }
+
+  /// Returns cached inventory categories for [householdId] sorted by name.
+  Future<List<CachedInventoryCategory>> getInventoryCategoriesForHousehold(
+    String householdId,
+  ) {
+    return (select(cachedInventoryCategories)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+  }
+
+  /// Replaces a locally generated inventory item ID with its synced row.
+  Future<void> replaceInventoryItemId({
+    required String localId,
+    required CachedInventoryItemsCompanion syncedItem,
+  }) {
+    return transaction(() async {
+      await (delete(cachedInventoryItems)..where((t) => t.id.equals(localId)))
+          .go();
+      await into(cachedInventoryItems).insertOnConflictUpdate(syncedItem);
     });
   }
 }
