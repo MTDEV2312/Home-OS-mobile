@@ -79,6 +79,50 @@ class SupabaseInventoryGateway implements InventoryGateway {
     return parsed;
   }
 
+  @override
+  Future<InventoryItemModel> updateInventoryItem({
+    required String householdId,
+    required String itemId,
+    required CreateInventoryItemInput input,
+  }) async {
+    final payload = <String, dynamic>{
+      'category_id': input.categoryId,
+      'name': input.name,
+      'brand': input.brand,
+      'current_quantity': input.currentQuantity,
+      'unit': input.unit,
+      'minimum_threshold': input.minimumThreshold,
+      'expiration_date': input.expirationDate,
+      'location': input.location,
+      if (input.lastRestockedAt != null)
+        'last_restocked_at': input.lastRestockedAt!.toIso8601String(),
+    };
+    final row = await _client
+        .from('inventory_items')
+        .update(payload)
+        .eq('household_id', householdId)
+        .eq('id', itemId)
+        .select('*, category:inventory_categories(id, name, icon)')
+        .single();
+    final parsed = _parseItem(Map<String, dynamic>.from(row));
+    if (parsed.categoryName == null && input.categoryName != null) {
+      return parsed.copyWith(categoryName: input.categoryName);
+    }
+    return parsed;
+  }
+
+  @override
+  Future<void> deleteInventoryItem({
+    required String householdId,
+    required String itemId,
+  }) async {
+    await _client
+        .from('inventory_items')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('id', itemId);
+  }
+
   static InventoryItemModel _parseItem(Map<String, dynamic> map) {
     final category = map['category'];
     String? categoryName;

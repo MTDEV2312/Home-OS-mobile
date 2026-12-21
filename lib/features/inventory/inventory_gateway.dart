@@ -221,6 +221,17 @@ abstract class InventoryGateway {
     required String householdId,
     required CreateInventoryItemInput input,
   });
+
+  Future<InventoryItemModel> updateInventoryItem({
+    required String householdId,
+    required String itemId,
+    required CreateInventoryItemInput input,
+  });
+
+  Future<void> deleteInventoryItem({
+    required String householdId,
+    required String itemId,
+  });
 }
 
 /// Safe empty gateway default for unrelated widget tests.
@@ -245,6 +256,23 @@ class EmptyInventoryGateway implements InventoryGateway {
   Future<InventoryItemModel> createInventoryItem({
     required String householdId,
     required CreateInventoryItemInput input,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<InventoryItemModel> updateInventoryItem({
+    required String householdId,
+    required String itemId,
+    required CreateInventoryItemInput input,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> deleteInventoryItem({
+    required String householdId,
+    required String itemId,
   }) async {
     throw UnimplementedError();
   }
