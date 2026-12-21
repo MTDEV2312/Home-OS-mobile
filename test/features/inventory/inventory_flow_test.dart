@@ -9,6 +9,7 @@ import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/inventory/inventory_gateway.dart';
+import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -129,6 +130,8 @@ class FakeInventoryGateway implements InventoryGateway {
   final Map<String, List<InventoryCategoryModel>> _categoriesByHousehold;
   int createItemCalls = 0;
   int createCategoryCalls = 0;
+  int updateItemCalls = 0;
+  int deleteItemCalls = 0;
 
   @override
   Future<InventoryData> getInventoryData(String householdId) async {
@@ -183,12 +186,115 @@ class FakeInventoryGateway implements InventoryGateway {
     return created;
   }
 
+  @override
+  Future<InventoryItemModel> updateInventoryItem({
+    required String householdId,
+    required String itemId,
+    required CreateInventoryItemInput input,
+  }) async {
+    updateItemCalls++;
+    final items = _itemsByHousehold.putIfAbsent(householdId, () => []);
+    final index = items.indexWhere((i) => i.id == itemId);
+    final existing = items[index];
+    final updated = InventoryItemModel(
+      id: existing.id,
+      householdId: householdId,
+      categoryId: input.categoryId,
+      categoryName: input.categoryName,
+      name: input.name,
+      brand: input.brand,
+      currentQuantity: input.currentQuantity,
+      unit: input.unit,
+      minimumThreshold: input.minimumThreshold,
+      expirationDate: input.expirationDate,
+      location: input.location,
+      lastRestockedAt: input.lastRestockedAt ?? existing.lastRestockedAt,
+      createdAt: existing.createdAt,
+    );
+    items[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> deleteInventoryItem({
+    required String householdId,
+    required String itemId,
+  }) async {
+    deleteItemCalls++;
+    _itemsByHousehold[householdId]?.removeWhere((i) => i.id == itemId);
+  }
+
   void removeItemExternally(String householdId, String itemId) {
     _itemsByHousehold[householdId]?.removeWhere((item) => item.id == itemId);
   }
 
   void addItemExternally(InventoryItemModel item) {
     _itemsByHousehold.putIfAbsent(item.householdId, () => []).add(item);
+  }
+}
+
+class FakeShoppingGateway extends EmptyShoppingGateway {
+  FakeShoppingGateway({
+    Map<String, List<ShoppingListModel>> listsByHousehold = const {},
+    Map<String, List<ShoppingItemModel>> itemsByHousehold = const {},
+  }) : _listsByHousehold = {
+         for (final e in listsByHousehold.entries) e.key: List.of(e.value),
+       },
+       _itemsByHousehold = {
+         for (final e in itemsByHousehold.entries) e.key: List.of(e.value),
+       };
+
+  final Map<String, List<ShoppingListModel>> _listsByHousehold;
+  final Map<String, List<ShoppingItemModel>> _itemsByHousehold;
+  int createListCalls = 0;
+  int addItemCalls = 0;
+
+  @override
+  Future<ShoppingData> getShoppingData(String householdId) async {
+    return ShoppingData(
+      lists: List<ShoppingListModel>.of(
+        _listsByHousehold[householdId] ?? const [],
+      ),
+      items: List<ShoppingItemModel>.of(
+        _itemsByHousehold[householdId] ?? const [],
+      ),
+    );
+  }
+
+  @override
+  Future<ShoppingListModel> createShoppingList({
+    required String householdId,
+    required String name,
+  }) async {
+    createListCalls++;
+    final created = ShoppingListModel(
+      id: 'srv-list-$createListCalls',
+      householdId: householdId,
+      name: name,
+    );
+    _listsByHousehold.putIfAbsent(householdId, () => []).insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<ShoppingItemModel> addShoppingItem({
+    required String householdId,
+    required String listId,
+    required String addedBy,
+    required CreateShoppingItemInput input,
+  }) async {
+    addItemCalls++;
+    final created = ShoppingItemModel(
+      id: 'srv-shop-item-$addItemCalls',
+      listId: listId,
+      householdId: householdId,
+      addedBy: addedBy,
+      itemName: input.itemName,
+      quantity: input.quantity,
+      category: input.category,
+    );
+    _itemsByHousehold.putIfAbsent(householdId, () => []).add(created);
+    return created;
   }
 }
 
@@ -1272,6 +1378,1317 @@ void main() {
       expect(inventoryGateway.createItemCalls, 2);
       expect(inventoryGateway.createCategoryCalls, 1);
       expect(await db.getInventoryItemsForHousehold('hh-1'), hasLength(3));
+    },
+  );
+
+  testWidgets(
+    'edits and deletes inventory items online with confirmation updating restock timestamp, stats, and cache',
+    (tester) async {
+      final now = DateTime(2026, 12, 20, 15, 30);
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final inventoryGateway = FakeInventoryGateway(
+        categoriesByHousehold: const {
+          'hh-1': [
+            InventoryCategoryModel(
+              id: 'cat-1',
+              householdId: 'hh-1',
+              name: 'Despensa',
+            ),
+          ],
+        },
+        itemsByHousehold: {
+          'hh-1': [
+            InventoryItemModel(
+              id: 'inv-1',
+              householdId: 'hh-1',
+              categoryId: 'cat-1',
+              categoryName: 'Despensa',
+              name: 'Aceite',
+              brand: 'Cocinero',
+              currentQuantity: 1,
+              unit: 'litros',
+              minimumThreshold: 2,
+              location: 'Alacena',
+              lastRestockedAt: DateTime(2026, 12, 1),
+            ),
+            const InventoryItemModel(
+              id: 'inv-2',
+              householdId: 'hh-1',
+              categoryId: 'cat-1',
+              categoryName: 'Despensa',
+              name: 'Yogur',
+              currentQuantity: 2,
+              unit: 'unidades',
+              minimumThreshold: 1,
+              expirationDate: '2026-12-23',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventoryGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => now),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_inventory_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_total')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_low')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_expiring')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      // Edit inv-1: increase quantity 1 -> 5, rename, change category to 'Otros'
+      await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Editar producto'), findsOneWidget);
+      final nameField = tester.widget<TextField>(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      expect(nameField.controller?.text, 'Aceite');
+
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Aceite de oliva',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '5',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_category_dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_category_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Otros').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.updateItemCalls, 1);
+      expect(inventoryGateway.createCategoryCalls, 1);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_inv-1')),
+          matching: find.text('Aceite de oliva'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_inv-1')),
+          matching: find.text('Normal'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_total')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_low')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_expiring')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      var cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      var aceite = cachedItems.firstWhere((i) => i.id == 'inv-1');
+      expect(aceite.name, 'Aceite de oliva');
+      expect(aceite.currentQuantity, 5);
+      expect(aceite.categoryName, 'Otros');
+      expect(aceite.categoryId, 'srv-cat-1');
+      expect(aceite.lastRestockedAt, now);
+
+      // Edit inv-1 decreasing quantity (5 -> 4): must NOT overwrite lastRestockedAt
+      await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '4',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.updateItemCalls, 2);
+      cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      aceite = cachedItems.firstWhere((i) => i.id == 'inv-1');
+      expect(aceite.currentQuantity, 4);
+      expect(aceite.lastRestockedAt, now);
+
+      // Delete inv-2: cancel first, then confirm
+      await tester.tap(find.byKey(const Key('inventory_delete_inv-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('cancel_delete_inventory_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.deleteItemCalls, 0);
+      expect(find.byKey(const Key('inventory_item_inv-2')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('inventory_delete_inv-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('confirm_delete_inventory_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.deleteItemCalls, 1);
+      expect(find.byKey(const Key('inventory_item_inv-2')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_total')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_low')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_expiring')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+
+      cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      expect(cachedItems.map((i) => i.id), ['inv-1']);
+    },
+  );
+
+  testWidgets(
+    'sends an inventory item to the first active shopping list or creates Lista General online and offline',
+    (tester) async {
+      // Part 1: Online with archived + active shopping list
+      final db1 = AppDatabase.inMemory();
+      final auth1 = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final households1 = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final inventory1 = FakeInventoryGateway(
+        itemsByHousehold: const {
+          'hh-1': [
+            InventoryItemModel(
+              id: 'inv-1',
+              householdId: 'hh-1',
+              categoryId: 'cat-1',
+              categoryName: 'Despensa',
+              name: 'Arroz',
+              currentQuantity: 4,
+              unit: 'kg',
+              minimumThreshold: 1,
+            ),
+          ],
+        },
+      );
+      final shopping1 = FakeShoppingGateway(
+        listsByHousehold: const {
+          'hh-1': [
+            ShoppingListModel(
+              id: 'list-archived',
+              householdId: 'hh-1',
+              name: 'Vieja',
+              isArchived: true,
+            ),
+            ShoppingListModel(
+              id: 'list-active',
+              householdId: 'hh-1',
+              name: 'Super semanal',
+            ),
+          ],
+        },
+      );
+      final connectivity1 = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db1.close);
+      addTearDown(auth1.dispose);
+      addTearDown(connectivity1.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('online-active'),
+          overrides: [
+            authGatewayProvider.overrideWithValue(auth1),
+            householdGatewayProvider.overrideWithValue(households1),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db1),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventory1),
+            shoppingGatewayProvider.overrideWithValue(shopping1),
+            connectivityMonitorProvider.overrideWithValue(connectivity1),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_inventory_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('inventory_send_shopping_inv-1')));
+      await tester.pumpAndSettle();
+
+      expect(shopping1.createListCalls, 0);
+      expect(shopping1.addItemCalls, 1);
+      expect(
+        find.text('"Arroz" agregado a "Super semanal".'),
+        findsOneWidget,
+      );
+
+      final cachedItems1 = await db1.getShoppingItemsForHousehold('hh-1');
+      expect(cachedItems1, hasLength(1));
+      expect(cachedItems1.single.listId, 'list-active');
+      expect(cachedItems1.single.itemName, 'Arroz');
+      expect(cachedItems1.single.quantity, '4 kg');
+      expect(cachedItems1.single.category, 'Despensa');
+
+      // Part 2: Online with NO active shopping lists (only archived)
+      final db2 = AppDatabase.inMemory();
+      final auth2 = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final inventory2 = FakeInventoryGateway(
+        itemsByHousehold: const {
+          'hh-1': [
+            InventoryItemModel(
+              id: 'inv-1',
+              householdId: 'hh-1',
+              categoryId: 'cat-1',
+              categoryName: 'Despensa',
+              name: 'Arroz',
+              currentQuantity: 1.5,
+              unit: 'kg',
+              minimumThreshold: 1,
+            ),
+          ],
+        },
+      );
+      final shopping2 = FakeShoppingGateway(
+        listsByHousehold: const {
+          'hh-1': [
+            ShoppingListModel(
+              id: 'list-old',
+              householdId: 'hh-1',
+              name: 'Vieja',
+              isArchived: true,
+            ),
+          ],
+        },
+      );
+      final connectivity2 = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db2.close);
+      addTearDown(auth2.dispose);
+      addTearDown(connectivity2.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('online-empty'),
+          overrides: [
+            authGatewayProvider.overrideWithValue(auth2),
+            householdGatewayProvider.overrideWithValue(households1),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db2),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventory2),
+            shoppingGatewayProvider.overrideWithValue(shopping2),
+            connectivityMonitorProvider.overrideWithValue(connectivity2),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_inventory_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('inventory_send_shopping_inv-1')));
+      await tester.pumpAndSettle();
+
+      expect(shopping2.createListCalls, 1);
+      expect(shopping2.addItemCalls, 1);
+      expect(
+        find.text('"Arroz" agregado a "Lista General".'),
+        findsOneWidget,
+      );
+
+      final cachedLists2 = await db2.getShoppingListsForHousehold('hh-1');
+      expect(cachedLists2.any((l) => l.id == 'srv-list-1'), isTrue);
+      expect(
+        cachedLists2.firstWhere((l) => l.id == 'srv-list-1').name,
+        'Lista General',
+      );
+      final cachedItems2 = await db2.getShoppingItemsForHousehold('hh-1');
+      expect(cachedItems2, hasLength(1));
+      expect(cachedItems2.single.listId, 'srv-list-1');
+      expect(cachedItems2.single.itemName, 'Arroz');
+      expect(cachedItems2.single.quantity, '1.5 kg');
+      expect(cachedItems2.single.category, 'Despensa');
+
+      // Part 3: Offline with NO cached shopping lists + reconnect sync
+      final db3 = AppDatabase.inMemory();
+      await db3.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db3.replaceInventoryDataForHousehold(
+        householdId: 'hh-1',
+        categories: [
+          CachedInventoryCategoriesCompanion.insert(
+            id: 'cat-1',
+            householdId: 'hh-1',
+            name: 'Despensa',
+          ),
+        ],
+        items: [
+          CachedInventoryItemsCompanion.insert(
+            id: 'inv-1',
+            householdId: 'hh-1',
+            categoryId: const Value('cat-1'),
+            categoryName: const Value('Despensa'),
+            name: 'Aceite',
+            currentQuantity: 1,
+            unit: 'litros',
+            minimumThreshold: 2,
+          ),
+        ],
+      );
+      final auth3 = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final inventory3 = FakeInventoryGateway();
+      final shopping3 = FakeShoppingGateway();
+      final connectivity3 = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db3.close);
+      addTearDown(auth3.dispose);
+      addTearDown(connectivity3.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('offline-empty'),
+          overrides: [
+            authGatewayProvider.overrideWithValue(auth3),
+            householdGatewayProvider.overrideWithValue(households1),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db3),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventory3),
+            shoppingGatewayProvider.overrideWithValue(shopping3),
+            connectivityMonitorProvider.overrideWithValue(connectivity3),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_inventory_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('inventory_send_shopping_inv-1')));
+      await tester.pumpAndSettle();
+
+      expect(shopping3.createListCalls, 0);
+      expect(shopping3.addItemCalls, 0);
+      expect(
+        find.text('"Aceite" agregado a "Lista General".'),
+        findsOneWidget,
+      );
+
+      final localLists = await db3.getShoppingListsForHousehold('hh-1');
+      expect(localLists, hasLength(1));
+      expect(localLists.single.id, startsWith('local-list-'));
+      expect(localLists.single.name, 'Lista General');
+
+      final localItems = await db3.getShoppingItemsForHousehold('hh-1');
+      expect(localItems, hasLength(1));
+      expect(localItems.single.listId, localLists.single.id);
+      expect(localItems.single.itemName, 'Aceite');
+      expect(localItems.single.quantity, '1 litros');
+      expect(localItems.single.category, 'Despensa');
+
+      final pendingShoppingOps = await db3.getPendingSyncOperations(
+        'hh-1',
+        entityTypes: ['shopping_list', 'shopping_list_item'],
+      );
+      expect(pendingShoppingOps, hasLength(2));
+      expect(
+        pendingShoppingOps.map((o) => '${o.entityType}:${o.operation}').toList(),
+        ['shopping_list:CREATE', 'shopping_list_item:CREATE'],
+      );
+
+      connectivity3.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(shopping3.createListCalls, 1);
+      expect(shopping3.addItemCalls, 1);
+      expect(
+        await db3.getPendingSyncOperations(
+          'hh-1',
+          entityTypes: ['shopping_list', 'shopping_list_item'],
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'edits and deletes inventory items offline, persists locally, and cancels queued ops for unsynced local items',
+    (tester) async {
+      final now = DateTime(2026, 12, 20, 16, 0);
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceInventoryDataForHousehold(
+        householdId: 'hh-1',
+        categories: [
+          CachedInventoryCategoriesCompanion.insert(
+            id: 'cat-1',
+            householdId: 'hh-1',
+            name: 'Despensa',
+          ),
+        ],
+        items: [
+          CachedInventoryItemsCompanion.insert(
+            id: 'inv-1',
+            householdId: 'hh-1',
+            categoryId: const Value('cat-1'),
+            categoryName: const Value('Despensa'),
+            name: 'Aceite',
+            currentQuantity: 1,
+            unit: 'litros',
+            minimumThreshold: 2,
+            lastRestockedAt: Value(DateTime(2026, 12, 1)),
+          ),
+          CachedInventoryItemsCompanion.insert(
+            id: 'inv-2',
+            householdId: 'hh-1',
+            categoryId: const Value('cat-1'),
+            categoryName: const Value('Despensa'),
+            name: 'Yogur',
+            currentQuantity: 2,
+            unit: 'unidades',
+            minimumThreshold: 1,
+            expirationDate: const Value('2026-12-23'),
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final inventoryGateway = FakeInventoryGateway();
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventoryGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => now),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_inventory_button')));
+      await tester.pumpAndSettle();
+
+      // 1. Edit synced item inv-1 offline (qty 1 -> 4, rename, category 'Otros')
+      await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Aceite girasol',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '4',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_category_dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_category_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Otros').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.updateItemCalls, 0);
+      expect(inventoryGateway.createCategoryCalls, 0);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_inv-1')),
+          matching: find.text('Aceite girasol'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_inv-1')),
+          matching: find.text('Normal'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_pending_sync_banner')),
+          matching: find.text('1 cambio pendiente de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+
+      var cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      final aceite = cachedItems.firstWhere((i) => i.id == 'inv-1');
+      expect(aceite.name, 'Aceite girasol');
+      expect(aceite.currentQuantity, 4);
+      expect(aceite.categoryName, 'Otros');
+      expect(aceite.categoryId, isNull);
+      expect(aceite.lastRestockedAt, now);
+
+      // 2. Create local item 'Sal' offline, edit it offline, then delete it offline
+      await tester.tap(find.byKey(const Key('new_inventory_item_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Sal',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '1',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_min_stock_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_min_stock_field')),
+        '1',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_pending_sync_banner')),
+          matching: find.text('2 cambios pendientes de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+
+      cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      final salRow = cachedItems.firstWhere((i) => i.name == 'Sal');
+      expect(salRow.id, startsWith('local-inv-'));
+      final localId = salRow.id;
+
+      await tester.ensureVisible(find.byKey(Key('inventory_edit_$localId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('inventory_edit_$localId')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '3',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_pending_sync_banner')),
+          matching: find.text('3 cambios pendientes de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.byKey(Key('inventory_delete_$localId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('inventory_delete_$localId')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('confirm_delete_inventory_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(Key('inventory_item_$localId')), findsNothing);
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_pending_sync_banner')),
+          matching: find.text('1 cambio pendiente de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+      final opsAfterLocalDelete = await db.getPendingSyncOperations(
+        'hh-1',
+        entityType: 'inventory_item',
+      );
+      expect(opsAfterLocalDelete.any((o) => o.entityId == localId), isFalse);
+
+      // 3. Delete synced item inv-2 offline
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_delete_inv-2')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_delete_inv-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('confirm_delete_inventory_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.deleteItemCalls, 0);
+      expect(find.byKey(const Key('inventory_item_inv-2')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_total')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_low')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_expiring')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_pending_sync_banner')),
+          matching: find.text('2 cambios pendientes de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+
+      cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      expect(cachedItems.map((i) => i.id), ['inv-1']);
+
+      final pendingOps = await db.getPendingSyncOperations(
+        'hh-1',
+        entityType: 'inventory_item',
+      );
+      expect(pendingOps, hasLength(2));
+      expect(pendingOps[0].entityId, 'inv-1');
+      expect(pendingOps[0].operation, 'UPDATE');
+      final updatePayload =
+          jsonDecode(pendingOps[0].payload) as Map<String, dynamic>;
+      expect(updatePayload['name'], 'Aceite girasol');
+      expect(updatePayload['current_quantity'], 4);
+      expect(updatePayload['category_name'], 'Otros');
+      expect(updatePayload['last_restocked_at'], now.toIso8601String());
+
+      expect(pendingOps[1].entityId, 'inv-2');
+      expect(pendingOps[1].operation, 'DELETE');
+    },
+  );
+
+  testWidgets(
+    'syncs queued offline inventory edits and deletions automatically on reconnect without duplicating or resurrecting records',
+    (tester) async {
+      final now = DateTime(2026, 12, 20, 17, 0);
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceInventoryDataForHousehold(
+        householdId: 'hh-1',
+        categories: [
+          CachedInventoryCategoriesCompanion.insert(
+            id: 'cat-1',
+            householdId: 'hh-1',
+            name: 'Despensa',
+          ),
+        ],
+        items: [
+          CachedInventoryItemsCompanion.insert(
+            id: 'inv-1',
+            householdId: 'hh-1',
+            categoryId: const Value('cat-1'),
+            categoryName: const Value('Despensa'),
+            name: 'Aceite',
+            currentQuantity: 1,
+            unit: 'litros',
+            minimumThreshold: 2,
+          ),
+          CachedInventoryItemsCompanion.insert(
+            id: 'inv-2',
+            householdId: 'hh-1',
+            categoryId: const Value('cat-1'),
+            categoryName: const Value('Despensa'),
+            name: 'Yogur',
+            currentQuantity: 2,
+            unit: 'unidades',
+            minimumThreshold: 1,
+            expirationDate: const Value('2026-12-23'),
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final inventoryGateway = FakeInventoryGateway(
+        categoriesByHousehold: const {
+          'hh-1': [
+            InventoryCategoryModel(
+              id: 'cat-1',
+              householdId: 'hh-1',
+              name: 'Despensa',
+            ),
+          ],
+        },
+        itemsByHousehold: const {
+          'hh-1': [
+            InventoryItemModel(
+              id: 'inv-1',
+              householdId: 'hh-1',
+              categoryId: 'cat-1',
+              categoryName: 'Despensa',
+              name: 'Aceite',
+              currentQuantity: 1,
+              unit: 'litros',
+              minimumThreshold: 2,
+            ),
+            InventoryItemModel(
+              id: 'inv-2',
+              householdId: 'hh-1',
+              categoryId: 'cat-1',
+              categoryName: 'Despensa',
+              name: 'Yogur',
+              currentQuantity: 2,
+              unit: 'unidades',
+              minimumThreshold: 1,
+              expirationDate: '2026-12-23',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventoryGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => now),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_inventory_button')));
+      await tester.pumpAndSettle();
+
+      // 1. Edit inv-1 offline -> 'Aceite de oliva', qty 5, category 'Otros'
+      await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Aceite de oliva',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '5',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_category_dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_category_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Otros').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      // 2. Delete inv-2 offline
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_delete_inv-2')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_delete_inv-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('confirm_delete_inventory_button')),
+      );
+      await tester.pumpAndSettle();
+
+      // 3. Create local 'Sal', then edit offline to qty 3 and category 'Otros'
+      await tester.tap(find.byKey(const Key('new_inventory_item_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Sal',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '1',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_min_stock_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_min_stock_field')),
+        '1',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      var cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      final salLocalId = cachedItems.firstWhere((i) => i.name == 'Sal').id;
+
+      await tester.ensureVisible(find.byKey(Key('inventory_edit_$salLocalId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('inventory_edit_$salLocalId')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '3',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_category_dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_category_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Otros').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      // 4. Create local 'Fantasma', then delete offline (cancels queued CREATE)
+      await tester.tap(find.byKey(const Key('new_inventory_item_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Fantasma',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_quantity_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_quantity_field')),
+        '1',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_min_stock_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_min_stock_field')),
+        '1',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_inventory_item_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      final fantasmaLocalId =
+          cachedItems.firstWhere((i) => i.name == 'Fantasma').id;
+
+      await tester.ensureVisible(
+        find.byKey(Key('inventory_delete_$fantasmaLocalId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('inventory_delete_$fantasmaLocalId')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('confirm_delete_inventory_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.createCategoryCalls, 0);
+      expect(inventoryGateway.createItemCalls, 0);
+      expect(inventoryGateway.updateItemCalls, 0);
+      expect(inventoryGateway.deleteItemCalls, 0);
+      expect(
+        await db.getPendingSyncOperations('hh-1', entityType: 'inventory_item'),
+        hasLength(4),
+      );
+
+      // Reconnect triggers automatic FIFO sync
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.createCategoryCalls, 1);
+      expect(inventoryGateway.createItemCalls, 1);
+      expect(inventoryGateway.updateItemCalls, 2);
+      expect(inventoryGateway.deleteItemCalls, 1);
+
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('inventory_offline_banner')), findsNothing);
+      expect(
+        find.byKey(const Key('inventory_pending_sync_banner')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_inv-1')),
+          matching: find.text('Aceite de oliva'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_inv-1')),
+          matching: find.text('Normal'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_item_srv-inv-1')),
+          matching: find.text('Sal'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Yogur'), findsNothing);
+      expect(find.text('Fantasma'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_total')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_low')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('inventory_stat_expiring')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(
+        await db.getPendingSyncOperations('hh-1', entityType: 'inventory_item'),
+        isEmpty,
+      );
+
+      cachedItems = await db.getInventoryItemsForHousehold('hh-1');
+      expect(cachedItems, hasLength(2));
+      expect(cachedItems.any((i) => i.id.startsWith('local-inv-')), isFalse);
+      final syncedAceite = cachedItems.firstWhere((i) => i.id == 'inv-1');
+      expect(syncedAceite.name, 'Aceite de oliva');
+      expect(syncedAceite.currentQuantity, 5);
+      expect(syncedAceite.categoryId, 'srv-cat-1');
+      expect(syncedAceite.categoryName, 'Otros');
+      expect(syncedAceite.lastRestockedAt, now);
+
+      final syncedSal = cachedItems.firstWhere((i) => i.id == 'srv-inv-1');
+      expect(syncedSal.name, 'Sal');
+      expect(syncedSal.currentQuantity, 3);
+      expect(syncedSal.categoryId, 'srv-cat-1');
+      expect(syncedSal.categoryName, 'Otros');
+
+      // Idempotency check
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inventory_refresh_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.createCategoryCalls, 1);
+      expect(inventoryGateway.createItemCalls, 1);
+      expect(inventoryGateway.updateItemCalls, 2);
+      expect(inventoryGateway.deleteItemCalls, 1);
+      expect(find.text('Yogur'), findsNothing);
+      expect(find.text('Fantasma'), findsNothing);
+      expect(await db.getInventoryItemsForHousehold('hh-1'), hasLength(2));
     },
   );
 }
