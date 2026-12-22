@@ -74,6 +74,39 @@ class DocumentModel {
     if (!RegExp(r'^[a-zA-Z0-9]+$').hasMatch(ext)) return 'DOC';
     return ext.toUpperCase();
   }
+
+  /// Whether this document can be previewed inline as an image.
+  bool get isImage =>
+      const {'JPG', 'JPEG', 'PNG', 'WEBP', 'GIF'}.contains(fileExtensionLabel);
+
+  /// MIME type derived from the document file extension.
+  String get mimeType =>
+      _mimeTypeFromExtension(fileExtensionLabel.toLowerCase());
+
+  /// Sanitized download filename preserving the source extension when known.
+  String get suggestedDownloadFileName {
+    final cleanedTitle = title
+        .trim()
+        .replaceAll(RegExp(r'[/\\:*?"<>|]'), '_')
+        .trim();
+    final stem = cleanedTitle.isEmpty ? 'documento' : cleanedTitle;
+    final raw = fileKey.isNotEmpty ? fileKey : fileUrl;
+    final withoutQuery = raw.split('?').first;
+    final dotIndex = withoutQuery.lastIndexOf('.');
+    String ext;
+    if (dotIndex >= 0 && dotIndex < withoutQuery.length - 1) {
+      final candidate = withoutQuery.substring(dotIndex + 1).trim().toLowerCase();
+      ext = (candidate.isNotEmpty &&
+              candidate.length <= 5 &&
+              RegExp(r'^[a-z0-9]+$').hasMatch(candidate))
+          ? candidate
+          : fileExtensionLabel.toLowerCase();
+    } else {
+      ext = fileExtensionLabel.toLowerCase();
+    }
+    if (stem.toLowerCase().endsWith('.$ext')) return stem;
+    return '$stem.$ext';
+  }
 }
 
 /// File payload returned by [DocumentFilePicker].
@@ -133,22 +166,66 @@ class FilePickerDocumentFilePicker implements DocumentFilePicker {
     if (dotIndex < 0 || dotIndex == fileName.length - 1) {
       return 'application/octet-stream';
     }
-    return switch (fileName.substring(dotIndex + 1).toLowerCase()) {
-      'pdf' => 'application/pdf',
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
-      'webp' => 'image/webp',
-      'gif' => 'image/gif',
-      'txt' => 'text/plain',
-      'csv' => 'text/csv',
-      'doc' => 'application/msword',
-      'docx' =>
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'xls' => 'application/vnd.ms-excel',
-      'xlsx' =>
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      _ => 'application/octet-stream',
-    };
+    return _mimeTypeFromExtension(fileName.substring(dotIndex + 1).toLowerCase());
+  }
+}
+
+String _mimeTypeFromExtension(String ext) {
+  return switch (ext) {
+    'pdf' => 'application/pdf',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'png' => 'image/png',
+    'webp' => 'image/webp',
+    'gif' => 'image/gif',
+    'txt' => 'text/plain',
+    'csv' => 'text/csv',
+    'doc' => 'application/msword',
+    'docx' =>
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls' => 'application/vnd.ms-excel',
+    'xlsx' =>
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    _ => 'application/octet-stream',
+  };
+}
+
+/// Injectable port for saving downloaded document bytes to the device.
+abstract interface class DocumentFileExporter {
+  Future<bool> saveDocument({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+  });
+}
+
+/// Default [DocumentFileExporter] backed by `FilePicker.saveFile`.
+class FilePickerDocumentFileExporter implements DocumentFileExporter {
+  const FilePickerDocumentFileExporter();
+
+  @override
+  Future<bool> saveDocument({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+  }) async {
+    final uri = await FilePicker.saveFile(
+      fileName: fileName,
+      bytes: bytes,
+      mimeType: mimeType,
+      dialogTitle: 'Guardar documento',
+    );
+    return uri != null;
+  }
+}
+
+/// Validates that a Supabase Storage [fileKey] cannot traverse paths.
+void validateSafeDocumentFileKey(String fileKey) {
+  final trimmed = fileKey.trim();
+  if (trimmed.isEmpty ||
+      trimmed.contains('..') ||
+      trimmed.contains('\\') ||
+      trimmed.startsWith('/')) {
+    throw const DocumentFailure('Ruta de archivo inválida');
   }
 }
 
@@ -173,6 +250,14 @@ class UploadDocumentInput {
   final String? relatedType;
   final String? relatedId;
   final String? createdBy;
+}
+
+/// Input payload for editing a document's editable metadata.
+class UpdateDocumentInput {
+  const UpdateDocumentInput({required this.title, required this.category});
+
+  final String title;
+  final DocumentCategory category;
 }
 
 /// Builds a traversal-safe Supabase Storage key for a household document.
@@ -222,6 +307,20 @@ abstract interface class DocumentGateway {
     required String householdId,
     required UploadDocumentInput input,
   });
+
+  Future<Uint8List> downloadDocument(String fileKey);
+
+  Future<DocumentModel> updateDocument({
+    required String householdId,
+    required String documentId,
+    required UpdateDocumentInput input,
+  });
+
+  Future<void> deleteDocument({
+    required String householdId,
+    required String documentId,
+    required String fileKey,
+  });
 }
 
 final documentGatewayProvider = Provider<DocumentGateway>(
@@ -230,4 +329,8 @@ final documentGatewayProvider = Provider<DocumentGateway>(
 
 final documentFilePickerProvider = Provider<DocumentFilePicker>(
   (ref) => const FilePickerDocumentFilePicker(),
+);
+
+final documentFileExporterProvider = Provider<DocumentFileExporter>(
+  (ref) => const FilePickerDocumentFileExporter(),
 );

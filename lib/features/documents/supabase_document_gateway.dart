@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:home_os_mobile/features/documents/document_gateway.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
@@ -67,6 +68,48 @@ class SupabaseDocumentGateway implements DocumentGateway {
         .single();
 
     return _parseDocument(Map<String, dynamic>.from(row));
+  }
+
+  @override
+  Future<Uint8List> downloadDocument(String fileKey) {
+    validateSafeDocumentFileKey(fileKey);
+    return _client.storage.from(_bucket).download(fileKey);
+  }
+
+  @override
+  Future<DocumentModel> updateDocument({
+    required String householdId,
+    required String documentId,
+    required UpdateDocumentInput input,
+  }) async {
+    final row = await _client
+        .from('household_documents')
+        .update({
+          'title': input.title,
+          'category': input.category.dbValue,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('household_id', householdId)
+        .eq('id', documentId)
+        .select()
+        .single();
+
+    return _parseDocument(Map<String, dynamic>.from(row));
+  }
+
+  @override
+  Future<void> deleteDocument({
+    required String householdId,
+    required String documentId,
+    required String fileKey,
+  }) async {
+    validateSafeDocumentFileKey(fileKey);
+    await _client.storage.from(_bucket).remove([fileKey]);
+    await _client
+        .from('household_documents')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('id', documentId);
   }
 
   String _randomSuffix() {
