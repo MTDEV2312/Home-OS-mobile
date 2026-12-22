@@ -1557,4 +1557,109 @@ void main() {
       'log-hh2',
     ]);
   });
+
+  test('deletes cached maintenance log and replaces local log ID isolated by household in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertMaintenanceLog(
+      CachedMaintenanceLogsCompanion.insert(
+        id: 'local-log-1',
+        assetId: 'asset-1',
+        householdId: 'hh-1',
+        taskName: 'Cambio de filtro',
+        serviceDate: const Value('2026-12-20'),
+      ),
+    );
+    await db.upsertMaintenanceLog(
+      CachedMaintenanceLogsCompanion.insert(
+        id: 'log-keep',
+        assetId: 'asset-1',
+        householdId: 'hh-1',
+        taskName: 'Revisión previa',
+        serviceDate: const Value('2026-06-01'),
+      ),
+    );
+    await db.upsertMaintenanceLog(
+      CachedMaintenanceLogsCompanion.insert(
+        id: 'log-hh2',
+        assetId: 'asset-2',
+        householdId: 'hh-2',
+        taskName: 'Otro hogar',
+        serviceDate: const Value('2026-11-01'),
+      ),
+    );
+
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'maintenance_log',
+        entityId: 'local-log-1',
+        operation: 'UPDATE',
+        payload: '{"cost":120}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'maintenance_log',
+        entityId: 'local-log-1',
+        operation: 'CREATE',
+        payload: '{"task_name":"Otro"}',
+      ),
+    );
+
+    await db.replaceMaintenanceLogId(
+      localId: 'local-log-1',
+      syncedLog: CachedMaintenanceLogsCompanion.insert(
+        id: 'srv-log-1',
+        assetId: 'asset-1',
+        householdId: 'hh-1',
+        taskName: 'Cambio de filtro',
+        serviceDate: const Value('2026-12-20'),
+      ),
+    );
+    await db.remapPendingSyncEntityId(
+      householdId: 'hh-1',
+      entityType: 'maintenance_log',
+      fromEntityId: 'local-log-1',
+      toEntityId: 'srv-log-1',
+    );
+
+    expect((await db.getMaintenanceLogsForHousehold('hh-1')).map((l) => l.id), [
+      'srv-log-1',
+      'log-keep',
+    ]);
+    final hh1Ops = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'maintenance_log',
+    );
+    expect(hh1Ops, hasLength(1));
+    expect(hh1Ops.single.entityId, 'srv-log-1');
+
+    final hh2Ops = await db.getPendingSyncOperations(
+      'hh-2',
+      entityType: 'maintenance_log',
+    );
+    expect(hh2Ops, hasLength(1));
+    expect(hh2Ops.single.entityId, 'local-log-1');
+
+    final deletedWrongHousehold = await db.deleteMaintenanceLog(
+      householdId: 'hh-1',
+      logId: 'log-hh2',
+    );
+    expect(deletedWrongHousehold, 0);
+    expect((await db.getMaintenanceLogsForHousehold('hh-2')).map((l) => l.id), [
+      'log-hh2',
+    ]);
+
+    final deletedHh1 = await db.deleteMaintenanceLog(
+      householdId: 'hh-1',
+      logId: 'log-keep',
+    );
+    expect(deletedHh1, 1);
+    expect((await db.getMaintenanceLogsForHousehold('hh-1')).map((l) => l.id), [
+      'srv-log-1',
+    ]);
+  });
 }

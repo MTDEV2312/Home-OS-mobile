@@ -921,4 +921,28 @@ class AppDatabase extends _$AppDatabase {
       }
     });
   }
+
+  /// Replaces a locally generated maintenance log ID with its synced row.
+  Future<void> replaceMaintenanceLogId({
+    required String localId,
+    required CachedMaintenanceLogsCompanion syncedLog,
+  }) {
+    return transaction(() async {
+      await (delete(
+        cachedMaintenanceLogs,
+      )..where((t) => t.id.equals(localId))).go();
+      await into(cachedMaintenanceLogs).insertOnConflictUpdate(syncedLog);
+    });
+  }
+
+  /// Deletes a single cached maintenance log scoped by [householdId].
+  Future<int> deleteMaintenanceLog({
+    required String householdId,
+    required String logId,
+  }) {
+    return (delete(cachedMaintenanceLogs)..where(
+          (t) => t.householdId.equals(householdId) & t.id.equals(logId),
+        ))
+        .go();
+  }
 }
