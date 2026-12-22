@@ -16,50 +16,7 @@ import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
-
-class FakeHouseholdGateway implements HouseholdGateway {
-  FakeHouseholdGateway({
-    List<UserHousehold> households = const [],
-    List<HouseholdMemberDetails> members = const [],
-  }) : _households = List.of(households),
-       _members = List.of(members);
-
-  final List<UserHousehold> _households;
-  final List<HouseholdMemberDetails> _members;
-
-  @override
-  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
-    return List.of(_households);
-  }
-
-  @override
-  Future<UserHousehold> createHousehold({
-    required String name,
-    required String userId,
-  }) async {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
-    String householdId,
-  ) async {
-    return List.of(_members);
-  }
-
-  @override
-  Future<void> updateMemberRole({
-    required String householdId,
-    required String userId,
-    required HouseholdRole newRole,
-  }) async {}
-
-  @override
-  Future<void> removeMember({
-    required String householdId,
-    required String userId,
-  }) async {}
-}
+import '../../helpers/fake_household_gateway.dart';
 
 class FakeDashboardGateway implements DashboardGateway {
   const FakeDashboardGateway({this.expenseGateway});

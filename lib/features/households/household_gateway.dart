@@ -99,6 +99,7 @@ abstract class HouseholdGateway {
     required String name,
     required String userId,
   });
+  Future<UserHousehold> joinHouseholdByInviteCode(String inviteCode);
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(String householdId);
   Future<void> updateMemberRole({
     required String householdId,
@@ -142,3 +143,26 @@ final householdGatewayProvider = Provider<HouseholdGateway>(
 final activeHouseholdStoreProvider = Provider<ActiveHouseholdStore>(
   (ref) => InMemoryActiveHouseholdStore(),
 );
+
+final _inviteCodePattern = RegExp(r'^[A-Za-z0-9_-]{3,32}$');
+
+/// Extracts and normalizes an invite code from manual input or a QR payload.
+String? extractInviteCode(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.contains('..')) return null;
+
+  if (trimmed.contains('://') || trimmed.contains('/')) {
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final inviteIndex = segments.indexWhere((s) => s.toLowerCase() == 'invite');
+    if (inviteIndex < 0 || inviteIndex + 1 >= segments.length) return null;
+    final candidate = segments[inviteIndex + 1].trim();
+    if (!_inviteCodePattern.hasMatch(candidate)) return null;
+    return candidate.toUpperCase();
+  }
+
+  if (!_inviteCodePattern.hasMatch(trimmed)) return null;
+  return trimmed.toUpperCase();
+}

@@ -416,7 +416,7 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
       context: context,
       builder: (sheetContext) {
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -455,6 +455,15 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     context.go('/household-setup?new=1');
+                  },
+                ),
+                ListTile(
+                  key: const Key('join_additional_household_button'),
+                  leading: const Icon(Icons.qr_code_scanner_outlined),
+                  title: const Text('Unirme a un hogar'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    context.go('/household-setup?new=1&mode=join');
                   },
                 ),
               ],

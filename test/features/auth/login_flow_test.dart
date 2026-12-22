@@ -6,59 +6,21 @@ import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
+import '../../helpers/fake_household_gateway.dart';
 
-class _SeededHouseholdGateway implements HouseholdGateway {
-  @override
-  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
-    return const [
-      UserHousehold(
-        household: Household(
-          id: 'hh-1',
-          name: 'Casa Test',
-          inviteCode: 'TEST1234',
-          ownerId: 'user-1',
-        ),
-        role: HouseholdRole.owner,
-      ),
-    ];
-  }
-
-  @override
-  Future<UserHousehold> createHousehold({
-    required String name,
-    required String userId,
-  }) async {
-    return UserHousehold(
+FakeHouseholdGateway _seededHouseholdGateway() => FakeHouseholdGateway(
+  households: const [
+    UserHousehold(
       household: Household(
         id: 'hh-1',
-        name: name,
+        name: 'Casa Test',
         inviteCode: 'TEST1234',
-        ownerId: userId,
+        ownerId: 'user-1',
       ),
       role: HouseholdRole.owner,
-    );
-  }
-
-  @override
-  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
-    String householdId,
-  ) async {
-    return const [];
-  }
-
-  @override
-  Future<void> updateMemberRole({
-    required String householdId,
-    required String userId,
-    required HouseholdRole newRole,
-  }) async {}
-
-  @override
-  Future<void> removeMember({
-    required String householdId,
-    required String userId,
-  }) async {}
-}
+    ),
+  ],
+);
 
 void main() {
   testWidgets('renders login screen when no active session exists', (
@@ -71,7 +33,7 @@ void main() {
       ProviderScope(
         overrides: [
           authGatewayProvider.overrideWithValue(fakeGateway),
-          householdGatewayProvider.overrideWithValue(_SeededHouseholdGateway()),
+          householdGatewayProvider.overrideWithValue(_seededHouseholdGateway()),
         ],
         child: const HomeOsApp(),
       ),
@@ -101,7 +63,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _SeededHouseholdGateway(),
+              _seededHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),
@@ -136,7 +98,7 @@ void main() {
       ProviderScope(
         overrides: [
           authGatewayProvider.overrideWithValue(fakeGateway),
-          householdGatewayProvider.overrideWithValue(_SeededHouseholdGateway()),
+          householdGatewayProvider.overrideWithValue(_seededHouseholdGateway()),
         ],
         child: const HomeOsApp(),
       ),
@@ -174,7 +136,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _SeededHouseholdGateway(),
+              _seededHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),
@@ -217,7 +179,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _SeededHouseholdGateway(),
+              _seededHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),
@@ -260,7 +222,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _SeededHouseholdGateway(),
+              _seededHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),

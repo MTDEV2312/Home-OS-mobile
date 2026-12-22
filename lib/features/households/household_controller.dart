@@ -138,6 +138,50 @@ class HouseholdController extends Notifier<HouseholdState> {
     );
   }
 
+  /// Joins an existing household by invite code, marks it active, and caches it.
+  Future<void> joinHouseholdByInviteCode(String rawCode) async {
+    final user = ref.read(currentAuthUserProvider);
+    if (user == null) {
+      throw const HouseholdFailure(
+        'Debes iniciar sesión para unirte a un hogar.',
+      );
+    }
+
+    final code = extractInviteCode(rawCode);
+    if (code == null) {
+      throw const HouseholdFailure('Ingresa un código de invitación válido.');
+    }
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      throw const HouseholdFailure(
+        'Se requiere conexión a internet para unirte a un hogar.',
+      );
+    }
+
+    final joined = await ref
+        .read(householdGatewayProvider)
+        .joinHouseholdByInviteCode(code);
+    final updatedList = [
+      ...state.households.where((h) => h.household.id != joined.household.id),
+      joined,
+    ];
+    await ref
+        .read(activeHouseholdStoreProvider)
+        .saveActiveHouseholdId(joined.household.id);
+
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await _cacheHouseholds(db, user.id, updatedList);
+    }
+
+    state = HouseholdState(
+      households: updatedList,
+      activeHouseholdId: joined.household.id,
+      isLoading: false,
+    );
+  }
+
   /// Switches the active household and persists the new choice.
   Future<void> switchHousehold(String householdId) async {
     if (!state.households.any((item) => item.household.id == householdId)) {

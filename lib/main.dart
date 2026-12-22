@@ -181,6 +181,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/household-setup',
         builder: (context, state) => HouseholdSetupScreen(
           allowBack: state.uri.queryParameters['new'] == '1',
+          initialJoinMode: state.uri.queryParameters['mode'] == 'join',
         ),
       ),
       GoRoute(

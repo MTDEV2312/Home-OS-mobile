@@ -9,41 +9,7 @@ import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
-
-class _EmptyHouseholdGateway implements HouseholdGateway {
-  @override
-  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
-    return const [];
-  }
-
-  @override
-  Future<UserHousehold> createHousehold({
-    required String name,
-    required String userId,
-  }) async {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
-    String householdId,
-  ) async {
-    return const [];
-  }
-
-  @override
-  Future<void> updateMemberRole({
-    required String householdId,
-    required String userId,
-    required HouseholdRole newRole,
-  }) async {}
-
-  @override
-  Future<void> removeMember({
-    required String householdId,
-    required String userId,
-  }) async {}
-}
+import '../../helpers/fake_household_gateway.dart';
 
 class FakeConnectivityMonitor implements ConnectivityMonitor {
   FakeConnectivityMonitor({this.online = true});
@@ -79,7 +45,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _EmptyHouseholdGateway(),
+              FakeHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),
@@ -220,7 +186,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _EmptyHouseholdGateway(),
+              FakeHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),
@@ -307,7 +273,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _EmptyHouseholdGateway(),
+              FakeHouseholdGateway(),
             ),
           ],
           child: const HomeOsApp(),
@@ -374,7 +340,7 @@ void main() {
           overrides: [
             authGatewayProvider.overrideWithValue(fakeGateway),
             householdGatewayProvider.overrideWithValue(
-              _EmptyHouseholdGateway(),
+              FakeHouseholdGateway(),
             ),
             connectivityMonitorProvider.overrideWithValue(connectivity),
           ],

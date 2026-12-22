@@ -1,62 +1,51 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/features/households/invite_qr_scanner.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
+import '../../helpers/fake_household_gateway.dart';
 
-class FakeHouseholdGateway implements HouseholdGateway {
-  FakeHouseholdGateway({List<UserHousehold> households = const []})
-      : _households = List.of(households);
+class FakeConnectivityMonitor implements ConnectivityMonitor {
+  FakeConnectivityMonitor({this.online = true});
 
-  final List<UserHousehold> _households;
-  int createCalls = 0;
+  bool online;
+  final _controller = StreamController<bool>.broadcast();
 
   @override
-  Future<List<UserHousehold>> getUserHouseholds(String userId) async {
-    return List.of(_households);
+  Future<bool> isOnline() async => online;
+
+  @override
+  Stream<bool> get onStatusChange => _controller.stream;
+
+  void setOnline(bool value) {
+    online = value;
+    _controller.add(value);
   }
 
-  @override
-  Future<UserHousehold> createHousehold({
-    required String name,
-    required String userId,
-  }) async {
-    createCalls += 1;
-    final created = UserHousehold(
-      household: Household(
-        id: 'hh-${_households.length + 1}',
-        name: name,
-        inviteCode: 'CODE000${_households.length + 1}',
-        ownerId: userId,
-      ),
-      role: HouseholdRole.owner,
-    );
-    _households.add(created);
-    return created;
+  void dispose() {
+    _controller.close();
   }
+}
+
+class FakeInviteQrScanner implements InviteQrScanner {
+  FakeInviteQrScanner([List<String?> responses = const []])
+    : _responses = List.of(responses);
+
+  final List<String?> _responses;
 
   @override
-  Future<List<HouseholdMemberDetails>> getHouseholdMembers(
-    String householdId,
-  ) async {
-    return const [];
+  Future<String?> scanInviteCode(BuildContext context) async {
+    if (_responses.isEmpty) return null;
+    return _responses.removeAt(0);
   }
-
-  @override
-  Future<void> updateMemberRole({
-    required String householdId,
-    required String userId,
-    required HouseholdRole newRole,
-  }) async {}
-
-  @override
-  Future<void> removeMember({
-    required String householdId,
-    required String userId,
-  }) async {}
 }
 
 void main() {
@@ -359,6 +348,304 @@ void main() {
       expect(find.text('Quinta Sur'), findsOneWidget);
       expect(find.text('Propietario'), findsOneWidget);
       expect(await store.readActiveHouseholdId(), 'hh-2');
+    },
+  );
+
+  testWidgets(
+    'switches to join mode on household setup, joins an existing household by code, persists active selection and cache, and opens dashboard',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [],
+        joinableByInviteCode: const {
+          'FAMILIA8': Household(
+            id: 'hh-9',
+            name: 'Casa Familia',
+            inviteCode: 'FAMILIA8',
+            ownerId: 'owner-2',
+          ),
+        },
+      );
+      final store = InMemoryActiveHouseholdStore();
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(store),
+            appDatabaseProvider.overrideWithValue(db),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+      expect(find.byKey(const Key('household_name_field')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('household_mode_join_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('household_invite_code_field')),
+        '  familia8  ',
+      );
+      await tester.tap(find.byKey(const Key('household_join_button')));
+      await tester.pumpAndSettle();
+
+      expect(householdGateway.joinCalls, ['FAMILIA8']);
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.text('Casa Familia'), findsOneWidget);
+      expect(find.text('Miembro'), findsOneWidget);
+      expect(await store.readActiveHouseholdId(), 'hh-9');
+      expect(
+        (await db.getHouseholdsForUser('user-1'))
+            .map((row) => row.householdId)
+            .toList(),
+        ['hh-9'],
+      );
+    },
+  );
+
+  testWidgets(
+    'scans a QR code (raw code or web invite URL) to populate invite code and join an additional household from the dashboard switcher',
+    (tester) async {
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        joinableByInviteCode: const {
+          'VERANO99': Household(
+            id: 'hh-10',
+            name: 'Casa Verano',
+            inviteCode: 'VERANO99',
+            ownerId: 'owner-3',
+          ),
+        },
+      );
+      final qrScanner = FakeInviteQrScanner([
+        'https://example.com/not-an-invite',
+        'https://homeos.mathiast.me/invite/verano99/?ref=qr',
+      ]);
+      final store = InMemoryActiveHouseholdStore('hh-1');
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(store),
+            inviteQrScannerProvider.overrideWithValue(qrScanner),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('household_switcher_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('join_additional_household_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_screen')), findsOneWidget);
+      expect(
+        find.byKey(const Key('household_invite_code_field')),
+        findsOneWidget,
+      );
+
+      // Invalid QR payload
+      await tester.tap(find.byKey(const Key('household_scan_qr_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_error')), findsOneWidget);
+      expect(
+        find.text('El código QR escaneado no contiene una invitación válida.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const Key('household_invite_code_field')),
+            )
+            .controller
+            ?.text,
+        '',
+      );
+
+      // Valid web invite URL QR
+      await tester.tap(find.byKey(const Key('household_scan_qr_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_error')), findsNothing);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const Key('household_invite_code_field')),
+            )
+            .controller
+            ?.text,
+        'VERANO99',
+      );
+
+      await tester.tap(find.byKey(const Key('household_join_button')));
+      await tester.pumpAndSettle();
+
+      expect(householdGateway.joinCalls, ['VERANO99']);
+      expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+      expect(find.text('Casa Verano'), findsOneWidget);
+      expect(find.text('Miembro'), findsOneWidget);
+      expect(await store.readActiveHouseholdId(), 'hh-10');
+    },
+  );
+
+  testWidgets(
+    'validates empty code, shows Spanish error for invalid code or existing membership, and blocks joining when offline',
+    (tester) async {
+      final connectivity = FakeConnectivityMonitor(online: true);
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      addTearDown(connectivity.dispose);
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('household_switcher_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('join_additional_household_button')),
+      );
+      await tester.pumpAndSettle();
+
+      // Empty code
+      await tester.tap(find.byKey(const Key('household_join_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('El código de invitación es requerido'),
+        findsOneWidget,
+      );
+      expect(householdGateway.joinCalls, isEmpty);
+
+      // Unknown code
+      await tester.enterText(
+        find.byKey(const Key('household_invite_code_field')),
+        'NOEXISTE',
+      );
+      await tester.tap(find.byKey(const Key('household_join_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_error')), findsOneWidget);
+      expect(
+        find.text('Código de invitación no válido o hogar no encontrado.'),
+        findsOneWidget,
+      );
+      expect(householdGateway.joinCalls, ['NOEXISTE']);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const Key('household_invite_code_field')),
+            )
+            .controller
+            ?.text,
+        'NOEXISTE',
+      );
+
+      // Already member
+      await tester.enterText(
+        find.byKey(const Key('household_invite_code_field')),
+        'NORTE123',
+      );
+      await tester.tap(find.byKey(const Key('household_join_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_error')), findsOneWidget);
+      expect(find.text('Ya eres miembro de este hogar.'), findsOneWidget);
+      expect(householdGateway.joinCalls, ['NOEXISTE', 'NORTE123']);
+
+      // Offline guard
+      connectivity.setOnline(false);
+      await tester.enterText(
+        find.byKey(const Key('household_invite_code_field')),
+        'FAMILIA8',
+      );
+      await tester.tap(find.byKey(const Key('household_join_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('household_setup_error')), findsOneWidget);
+      expect(
+        find.text('Se requiere conexión a internet para unirte a un hogar.'),
+        findsOneWidget,
+      );
+      expect(householdGateway.joinCalls, ['NOEXISTE', 'NORTE123']);
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const Key('household_invite_code_field')),
+            )
+            .controller
+            ?.text,
+        'FAMILIA8',
+      );
     },
   );
 }

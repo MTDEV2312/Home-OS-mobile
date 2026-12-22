@@ -86,6 +86,48 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
   }
 
   @override
+  Future<UserHousehold> joinHouseholdByInviteCode(String inviteCode) async {
+    final normalized = inviteCode.trim().toUpperCase();
+    try {
+      final raw = await _client.rpc<dynamic>(
+        'join_household_by_invite_code',
+        params: {'code': normalized},
+      );
+      Map<String, dynamic>? map;
+      if (raw is Map) {
+        map = Map<String, dynamic>.from(raw);
+      } else if (raw is List && raw.isNotEmpty && raw.first is Map) {
+        map = Map<String, dynamic>.from(raw.first as Map);
+      }
+      if (map == null) {
+        throw const HouseholdFailure(
+          'Código de invitación no válido o hogar no encontrado.',
+        );
+      }
+      return UserHousehold(
+        household: _parseHousehold(map),
+        role: HouseholdRole.member,
+      );
+    } on sb.PostgrestException catch (error) {
+      final lower = error.message.toLowerCase();
+      if (lower.contains('ya sos miembro') ||
+          lower.contains('ya eres miembro')) {
+        throw const HouseholdFailure('Ya eres miembro de este hogar.');
+      }
+      if (lower.contains('no válido') || lower.contains('not found')) {
+        throw const HouseholdFailure(
+          'Código de invitación no válido o hogar no encontrado.',
+        );
+      }
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'No se pudo unir al hogar. Verifica el código.',
+      );
+    }
+  }
+
+  @override
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(
     String householdId,
   ) async {
