@@ -227,6 +227,28 @@ String _isoDate(DateTime date) {
   return '$y-$m-$d';
 }
 
+/// Adds [monthsToAdd] calendar months to an ISO `YYYY-MM-DD` date string,
+/// clamping the day to the target month's length.
+String addMonthsToIsoDate(String baseDateIso, int monthsToAdd) {
+  final clean = baseDateIso.trim().split('T').first;
+  final parts = clean.split('-');
+  if (parts.length != 3) return '';
+  final year = int.tryParse(parts[0]);
+  final month = int.tryParse(parts[1]);
+  final day = int.tryParse(parts[2]);
+  if (year == null || month == null || day == null) return '';
+  final totalMonths = (month - 1) + monthsToAdd;
+  var targetYear = year + (totalMonths ~/ 12);
+  var targetMonth = totalMonths % 12;
+  if (targetMonth < 0) {
+    targetMonth += 12;
+    targetYear -= 1;
+  }
+  final daysInTargetMonth = DateTime(targetYear, targetMonth + 2, 0).day;
+  final targetDay = day <= daysInTargetMonth ? day : daysInTargetMonth;
+  return _isoDate(DateTime(targetYear, targetMonth + 1, targetDay));
+}
+
 /// Computes reactive maintenance status matching HomeOS web rules:
 /// a `nextServiceDate` is active only when no subsequent service occurred on or
 /// after that date. Overdue if `< today`, upcoming if `<= today + 30 days`.
@@ -332,6 +354,29 @@ class CreateAssetInput {
   final String? createdBy;
 }
 
+/// Input payload for creating a maintenance log entry.
+class CreateMaintenanceLogInput {
+  const CreateMaintenanceLogInput({
+    required this.assetId,
+    required this.taskName,
+    this.performedBy,
+    this.serviceDate,
+    this.cost,
+    this.notes,
+    this.nextServiceDate,
+    this.createdBy,
+  });
+
+  final String assetId;
+  final String taskName;
+  final String? performedBy;
+  final String? serviceDate;
+  final double? cost;
+  final String? notes;
+  final String? nextServiceDate;
+  final String? createdBy;
+}
+
 /// Combined maintenance assets and logs payload for a household.
 class MaintenanceData {
   const MaintenanceData({this.assets = const [], this.logs = const []});
@@ -352,6 +397,22 @@ abstract class MaintenanceGateway {
   Future<void> deleteAsset({
     required String householdId,
     required String assetId,
+  });
+
+  Future<MaintenanceLogModel> createMaintenanceLog({
+    required String householdId,
+    required CreateMaintenanceLogInput input,
+  });
+
+  Future<MaintenanceLogModel> updateMaintenanceLog({
+    required String householdId,
+    required String logId,
+    required CreateMaintenanceLogInput input,
+  });
+
+  Future<void> deleteMaintenanceLog({
+    required String householdId,
+    required String logId,
   });
 }
 
@@ -376,6 +437,31 @@ class EmptyMaintenanceGateway implements MaintenanceGateway {
   Future<void> deleteAsset({
     required String householdId,
     required String assetId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<MaintenanceLogModel> createMaintenanceLog({
+    required String householdId,
+    required CreateMaintenanceLogInput input,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<MaintenanceLogModel> updateMaintenanceLog({
+    required String householdId,
+    required String logId,
+    required CreateMaintenanceLogInput input,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> deleteMaintenanceLog({
+    required String householdId,
+    required String logId,
   }) async {
     throw UnimplementedError();
   }

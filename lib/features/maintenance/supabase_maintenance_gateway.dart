@@ -72,6 +72,58 @@ class SupabaseMaintenanceGateway implements MaintenanceGateway {
         .eq('id', assetId);
   }
 
+  @override
+  Future<MaintenanceLogModel> createMaintenanceLog({
+    required String householdId,
+    required CreateMaintenanceLogInput input,
+  }) async {
+    final row = await _client
+        .from('maintenance_logs')
+        .insert({
+          'asset_id': input.assetId,
+          'task_name': input.taskName,
+          'performed_by': input.performedBy,
+          'service_date': input.serviceDate,
+          'cost': input.cost,
+          'notes': input.notes,
+          'next_service_date': input.nextServiceDate,
+          'created_by': input.createdBy,
+        })
+        .select()
+        .single();
+    return _parseLog(householdId, Map<String, dynamic>.from(row));
+  }
+
+  @override
+  Future<MaintenanceLogModel> updateMaintenanceLog({
+    required String householdId,
+    required String logId,
+    required CreateMaintenanceLogInput input,
+  }) async {
+    final row = await _client
+        .from('maintenance_logs')
+        .update({
+          'task_name': input.taskName,
+          'performed_by': input.performedBy,
+          'service_date': input.serviceDate,
+          'cost': input.cost,
+          'notes': input.notes,
+          'next_service_date': input.nextServiceDate,
+        })
+        .eq('id', logId)
+        .select()
+        .single();
+    return _parseLog(householdId, Map<String, dynamic>.from(row));
+  }
+
+  @override
+  Future<void> deleteMaintenanceLog({
+    required String householdId,
+    required String logId,
+  }) async {
+    await _client.from('maintenance_logs').delete().eq('id', logId);
+  }
+
   static AssetModel _parseAsset(Map<String, dynamic> map) {
     final createdAtRaw = map['created_at'] as String?;
     final updatedAtRaw = map['updated_at'] as String?;

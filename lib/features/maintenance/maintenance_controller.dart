@@ -309,6 +309,326 @@ class MaintenanceController extends Notifier<MaintenanceState> {
     );
   }
 
+  /// Creates a maintenance log online and updates state and local cache.
+  Future<void> createLog(CreateMaintenanceLogInput input) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const MaintenanceFailure('No hay un hogar activo');
+    }
+
+    final trimmedTask = input.taskName.trim();
+    if (trimmedTask.isEmpty) {
+      throw const MaintenanceFailure('La tarea realizada es obligatoria');
+    }
+    final cost = input.cost ?? 0.0;
+    if (cost.isNaN || cost < 0) {
+      throw const MaintenanceFailure('El costo debe ser mayor o igual a 0');
+    }
+
+    final today = ref.read(clockProvider)();
+    final todayIso =
+        '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    final normalizedServiceDate =
+        _normalizeIsoDate(
+          input.serviceDate,
+          fieldError: 'La fecha del servicio debe usar formato AAAA-MM-DD',
+        ) ??
+        todayIso;
+    final normalizedNextDate = _normalizeIsoDate(
+      input.nextServiceDate,
+      fieldError:
+          'La fecha de próximo mantenimiento debe usar formato AAAA-MM-DD',
+    );
+    final authUser = ref.read(currentAuthUserProvider);
+    final defaultPerformedBy =
+        _nullIfEmpty(authUser?.name) ?? _nullIfEmpty(authUser?.email) ?? 'Miembro';
+    final normalizedInput = CreateMaintenanceLogInput(
+      assetId: input.assetId,
+      taskName: trimmedTask,
+      performedBy: _nullIfEmpty(input.performedBy) ?? defaultPerformedBy,
+      serviceDate: normalizedServiceDate,
+      cost: cost,
+      notes: _nullIfEmpty(input.notes),
+      nextServiceDate: normalizedNextDate,
+      createdBy: input.createdBy ?? authUser?.id,
+    );
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final localId =
+          'local-log-${today.microsecondsSinceEpoch}-${++_localIdSeq}';
+      final localLog = MaintenanceLogModel(
+        id: localId,
+        assetId: normalizedInput.assetId,
+        householdId: householdId,
+        taskName: normalizedInput.taskName,
+        performedBy: normalizedInput.performedBy,
+        serviceDate: normalizedInput.serviceDate,
+        cost: normalizedInput.cost,
+        notes: normalizedInput.notes,
+        nextServiceDate: normalizedInput.nextServiceDate,
+        createdBy: normalizedInput.createdBy,
+        createdAt: today,
+      );
+      if (db != null) {
+        await db.upsertMaintenanceLog(_logToCompanion(householdId, localLog));
+        await db.enqueueSyncOperation(
+          PendingSyncOperationsCompanion.insert(
+            householdId: householdId,
+            entityType: 'maintenance_log',
+            entityId: localId,
+            operation: 'CREATE',
+            payload: jsonEncode({
+              'asset_id': normalizedInput.assetId,
+              'task_name': normalizedInput.taskName,
+              'performed_by': normalizedInput.performedBy,
+              'service_date': normalizedInput.serviceDate,
+              'cost': normalizedInput.cost,
+              'notes': normalizedInput.notes,
+              'next_service_date': normalizedInput.nextServiceDate,
+              'created_by': normalizedInput.createdBy,
+            }),
+          ),
+        );
+      }
+      final pendingCount = db != null
+          ? (await db.getPendingSyncOperations(
+              householdId,
+              entityTypes: _syncEntityTypes,
+            )).length
+          : state.pendingSyncCount + 1;
+      if (_disposed) return;
+
+      final updatedLogs = [...state.logs, localLog]..sort(_compareLogsDesc);
+      state = state.copyWith(
+        logs: updatedLogs,
+        isOffline: true,
+        pendingSyncCount: pendingCount,
+      );
+      return;
+    }
+
+    final created = await ref
+        .read(maintenanceGatewayProvider)
+        .createMaintenanceLog(
+          householdId: householdId,
+          input: normalizedInput,
+        );
+    if (db != null) {
+      await db.upsertMaintenanceLog(_logToCompanion(householdId, created));
+    }
+    if (_disposed) return;
+
+    final updatedLogs = [
+      for (final log in state.logs)
+        if (log.id != created.id) log,
+      created,
+    ]..sort(_compareLogsDesc);
+
+    state = state.copyWith(logs: updatedLogs, isOffline: false);
+  }
+
+  /// Updates an existing maintenance log online and updates state and cache.
+  Future<void> updateLog(
+    MaintenanceLogModel existing,
+    CreateMaintenanceLogInput input,
+  ) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const MaintenanceFailure('No hay un hogar activo');
+    }
+
+    final trimmedTask = input.taskName.trim();
+    if (trimmedTask.isEmpty) {
+      throw const MaintenanceFailure('La tarea realizada es obligatoria');
+    }
+    final cost = input.cost ?? 0.0;
+    if (cost.isNaN || cost < 0) {
+      throw const MaintenanceFailure('El costo debe ser mayor o igual a 0');
+    }
+
+    final normalizedServiceDate = _normalizeIsoDate(
+      input.serviceDate,
+      fieldError: 'La fecha del servicio debe usar formato AAAA-MM-DD',
+    );
+    final normalizedNextDate = _normalizeIsoDate(
+      input.nextServiceDate,
+      fieldError:
+          'La fecha de próximo mantenimiento debe usar formato AAAA-MM-DD',
+    );
+    final normalizedInput = CreateMaintenanceLogInput(
+      assetId: existing.assetId,
+      taskName: trimmedTask,
+      performedBy: _nullIfEmpty(input.performedBy),
+      serviceDate: normalizedServiceDate,
+      cost: cost,
+      notes: _nullIfEmpty(input.notes),
+      nextServiceDate: normalizedNextDate,
+      createdBy: existing.createdBy,
+    );
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      final updatedLog = existing.copyWith(
+        taskName: normalizedInput.taskName,
+        performedBy: normalizedInput.performedBy,
+        serviceDate: normalizedInput.serviceDate,
+        cost: normalizedInput.cost,
+        notes: normalizedInput.notes,
+        nextServiceDate: normalizedInput.nextServiceDate,
+      );
+      if (db != null) {
+        await db.upsertMaintenanceLog(_logToCompanion(householdId, updatedLog));
+        await db.enqueueSyncOperation(
+          PendingSyncOperationsCompanion.insert(
+            householdId: householdId,
+            entityType: 'maintenance_log',
+            entityId: existing.id,
+            operation: 'UPDATE',
+            payload: jsonEncode({
+              'asset_id': existing.assetId,
+              'task_name': normalizedInput.taskName,
+              'performed_by': normalizedInput.performedBy,
+              'service_date': normalizedInput.serviceDate,
+              'cost': normalizedInput.cost,
+              'notes': normalizedInput.notes,
+              'next_service_date': normalizedInput.nextServiceDate,
+            }),
+          ),
+        );
+      }
+      final pendingCount = db != null
+          ? (await db.getPendingSyncOperations(
+              householdId,
+              entityTypes: _syncEntityTypes,
+            )).length
+          : state.pendingSyncCount + 1;
+      if (_disposed) return;
+
+      final updatedLogs = [
+        for (final log in state.logs)
+          if (log.id == updatedLog.id) updatedLog else log,
+      ]..sort(_compareLogsDesc);
+      state = state.copyWith(
+        logs: updatedLogs,
+        isOffline: true,
+        pendingSyncCount: pendingCount,
+      );
+      return;
+    }
+
+    final updated = await ref
+        .read(maintenanceGatewayProvider)
+        .updateMaintenanceLog(
+          householdId: householdId,
+          logId: existing.id,
+          input: normalizedInput,
+        );
+    if (db != null) {
+      await db.upsertMaintenanceLog(_logToCompanion(householdId, updated));
+    }
+    if (_disposed) return;
+
+    final updatedLogs = [
+      for (final log in state.logs)
+        if (log.id == updated.id) updated else log,
+    ]..sort(_compareLogsDesc);
+
+    state = state.copyWith(logs: updatedLogs, isOffline: false);
+  }
+
+  /// Deletes a maintenance log online or queues offline (canceling local ops).
+  Future<void> deleteLog(MaintenanceLogModel log) async {
+    final householdId = ref
+        .read(householdControllerProvider)
+        .activeHousehold
+        ?.household
+        .id;
+    if (householdId == null) {
+      throw const MaintenanceFailure('No hay un hogar activo');
+    }
+
+    final db = ref.read(appDatabaseProvider);
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      if (db != null) {
+        await db.deleteMaintenanceLog(householdId: householdId, logId: log.id);
+        if (log.id.startsWith('local-log-')) {
+          await db.deletePendingSyncOperationsForEntity(
+            householdId: householdId,
+            entityType: 'maintenance_log',
+            entityId: log.id,
+          );
+        } else {
+          await db.enqueueSyncOperation(
+            PendingSyncOperationsCompanion.insert(
+              householdId: householdId,
+              entityType: 'maintenance_log',
+              entityId: log.id,
+              operation: 'DELETE',
+              payload: '{}',
+            ),
+          );
+        }
+      }
+      final pendingCount = db != null
+          ? (await db.getPendingSyncOperations(
+              householdId,
+              entityTypes: _syncEntityTypes,
+            )).length
+          : (log.id.startsWith('local-log-')
+                ? state.pendingSyncCount
+                : state.pendingSyncCount + 1);
+      if (_disposed) return;
+
+      state = state.copyWith(
+        logs: [
+          for (final existing in state.logs)
+            if (existing.id != log.id) existing,
+        ],
+        isOffline: true,
+        pendingSyncCount: pendingCount,
+      );
+      return;
+    }
+
+    await ref
+        .read(maintenanceGatewayProvider)
+        .deleteMaintenanceLog(householdId: householdId, logId: log.id);
+    if (db != null) {
+      await db.deleteMaintenanceLog(householdId: householdId, logId: log.id);
+    }
+    if (_disposed) return;
+
+    state = state.copyWith(
+      logs: [
+        for (final existing in state.logs)
+          if (existing.id != log.id) existing,
+      ],
+      isOffline: false,
+    );
+  }
+
+  static int _compareLogsDesc(MaintenanceLogModel a, MaintenanceLogModel b) {
+    final dateA = a.serviceDate?.split('T').first ?? '';
+    final dateB = b.serviceDate?.split('T').first ?? '';
+    final byService = dateB.compareTo(dateA);
+    if (byService != 0) return byService;
+    final createdA = a.createdAt?.toIso8601String() ?? '';
+    final createdB = b.createdAt?.toIso8601String() ?? '';
+    return createdB.compareTo(createdA);
+  }
+
   static String? _nullIfEmpty(String? value) {
     if (value == null) return null;
     final trimmed = value.trim();
@@ -391,6 +711,64 @@ class MaintenanceController extends Notifier<MaintenanceState> {
             await db.deleteAsset(
               householdId: householdId,
               assetId: op.entityId,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'maintenance_log' &&
+              op.operation == 'CREATE') {
+            final assetId = (payload['asset_id'] ?? '') as String;
+            if (assetId.isEmpty) break;
+            final created = await gateway.createMaintenanceLog(
+              householdId: householdId,
+              input: CreateMaintenanceLogInput(
+                assetId: assetId,
+                taskName: (payload['task_name'] ?? '') as String,
+                performedBy: payload['performed_by'] as String?,
+                serviceDate: payload['service_date'] as String?,
+                cost: (payload['cost'] as num?)?.toDouble(),
+                notes: payload['notes'] as String?,
+                nextServiceDate: payload['next_service_date'] as String?,
+                createdBy:
+                    (payload['created_by'] as String?) ??
+                    ref.read(currentAuthUserProvider)?.id,
+              ),
+            );
+            await db.replaceMaintenanceLogId(
+              localId: op.entityId,
+              syncedLog: _logToCompanion(householdId, created),
+            );
+            await db.remapPendingSyncEntityId(
+              householdId: householdId,
+              entityType: 'maintenance_log',
+              fromEntityId: op.entityId,
+              toEntityId: created.id,
+            );
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'maintenance_log' &&
+              op.operation == 'UPDATE') {
+            final updated = await gateway.updateMaintenanceLog(
+              householdId: householdId,
+              logId: op.entityId,
+              input: CreateMaintenanceLogInput(
+                assetId: (payload['asset_id'] ?? '') as String,
+                taskName: (payload['task_name'] ?? '') as String,
+                performedBy: payload['performed_by'] as String?,
+                serviceDate: payload['service_date'] as String?,
+                cost: (payload['cost'] as num?)?.toDouble(),
+                notes: payload['notes'] as String?,
+                nextServiceDate: payload['next_service_date'] as String?,
+              ),
+            );
+            await db.upsertMaintenanceLog(_logToCompanion(householdId, updated));
+            await db.deletePendingSyncOperation(op.id);
+          } else if (op.entityType == 'maintenance_log' &&
+              op.operation == 'DELETE') {
+            await gateway.deleteMaintenanceLog(
+              householdId: householdId,
+              logId: op.entityId,
+            );
+            await db.deleteMaintenanceLog(
+              householdId: householdId,
+              logId: op.entityId,
             );
             await db.deletePendingSyncOperation(op.id);
           } else {
