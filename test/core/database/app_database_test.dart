@@ -1327,4 +1327,234 @@ void main() {
     expect(remainingHh2, hasLength(1));
     expect(remainingHh2.single.entityId, 'local-inv-1');
   });
+
+  test('persists maintenance assets, logs, and local asset ID remapping isolated by household in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.upsertAsset(
+      CachedAssetsCompanion.insert(
+        id: 'local-asset-1',
+        householdId: 'hh-1',
+        name: 'Aire acondicionado',
+        category: 'HVAC',
+        modelNumber: const Value('LG Dual'),
+        location: const Value('Living'),
+      ),
+    );
+    await db.upsertAsset(
+      CachedAssetsCompanion.insert(
+        id: 'asset-hh2',
+        householdId: 'hh-2',
+        name: 'Caldera',
+        category: 'HVAC',
+      ),
+    );
+
+    await db.upsertMaintenanceLog(
+      CachedMaintenanceLogsCompanion.insert(
+        id: 'local-log-1',
+        assetId: 'local-asset-1',
+        householdId: 'hh-1',
+        taskName: 'Limpieza de filtros',
+        serviceDate: const Value('2026-12-01'),
+        nextServiceDate: const Value('2027-06-01'),
+        cost: const Value(45.0),
+      ),
+    );
+    await db.upsertMaintenanceLog(
+      CachedMaintenanceLogsCompanion.insert(
+        id: 'log-hh2',
+        assetId: 'asset-hh2',
+        householdId: 'hh-2',
+        taskName: 'Revisión anual',
+      ),
+    );
+
+    final opCreateAsset = await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'maintenance_asset',
+        entityId: 'local-asset-1',
+        operation: 'CREATE',
+        payload: '{"name":"Aire acondicionado"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'maintenance_log',
+        entityId: 'local-log-1',
+        operation: 'CREATE',
+        payload:
+            '{"asset_id":"local-asset-1","task_name":"Limpieza de filtros"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'maintenance_asset',
+        entityId: 'asset-hh2',
+        operation: 'CREATE',
+        payload: '{"name":"Caldera"}',
+      ),
+    );
+
+    await db.replaceAssetId(
+      householdId: 'hh-1',
+      localAssetId: 'local-asset-1',
+      syncedAsset: CachedAssetsCompanion.insert(
+        id: 'srv-asset-1',
+        householdId: 'hh-1',
+        name: 'Aire acondicionado',
+        category: 'HVAC',
+        modelNumber: const Value('LG Dual'),
+        location: const Value('Living'),
+      ),
+    );
+    await db.deletePendingSyncOperation(opCreateAsset);
+
+    expect((await db.getAssetsForHousehold('hh-1')).map((a) => a.id), [
+      'srv-asset-1',
+    ]);
+    final hh1LogsAfterRemap = await db.getMaintenanceLogsForHousehold('hh-1');
+    expect(hh1LogsAfterRemap, hasLength(1));
+    expect(hh1LogsAfterRemap.single.assetId, 'srv-asset-1');
+
+    final hh1LogOps = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'maintenance_log',
+    );
+    expect(hh1LogOps, hasLength(1));
+    final remappedPayload =
+        jsonDecode(hh1LogOps.single.payload) as Map<String, dynamic>;
+    expect(remappedPayload['asset_id'], 'srv-asset-1');
+
+    expect((await db.getAssetsForHousehold('hh-2')).map((a) => a.id), [
+      'asset-hh2',
+    ]);
+    expect((await db.getMaintenanceLogsForHousehold('hh-2')).map((l) => l.id), [
+      'log-hh2',
+    ]);
+    expect(
+      (await db.getPendingSyncOperations(
+        'hh-2',
+        entityType: 'maintenance_asset',
+      )).length,
+      1,
+    );
+
+    // Delete asset + pending ops isolation
+    await db.upsertAsset(
+      CachedAssetsCompanion.insert(
+        id: 'local-asset-del',
+        householdId: 'hh-1',
+        name: 'Ventilador',
+        category: 'APPLIANCE',
+      ),
+    );
+    await db.upsertMaintenanceLog(
+      CachedMaintenanceLogsCompanion.insert(
+        id: 'local-log-del',
+        assetId: 'local-asset-del',
+        householdId: 'hh-1',
+        taskName: 'Engrase',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'maintenance_asset',
+        entityId: 'local-asset-del',
+        operation: 'CREATE',
+        payload: '{"name":"Ventilador"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'maintenance_log',
+        entityId: 'local-log-del',
+        operation: 'CREATE',
+        payload: '{"asset_id":"local-asset-del","task_name":"Engrase"}',
+      ),
+    );
+
+    await db.deletePendingSyncOperationsForAsset(
+      householdId: 'hh-1',
+      assetId: 'local-asset-del',
+    );
+    await db.deleteAsset(householdId: 'hh-1', assetId: 'local-asset-del');
+    await db.deleteAsset(householdId: 'hh-1', assetId: 'asset-hh2');
+
+    expect((await db.getAssetsForHousehold('hh-1')).map((a) => a.id), [
+      'srv-asset-1',
+    ]);
+    expect((await db.getMaintenanceLogsForHousehold('hh-1')).map((l) => l.id), [
+      'local-log-1',
+    ]);
+    expect((await db.getAssetsForHousehold('hh-2')).map((a) => a.id), [
+      'asset-hh2',
+    ]);
+    expect((await db.getMaintenanceLogsForHousehold('hh-2')).map((l) => l.id), [
+      'log-hh2',
+    ]);
+    final remainingHh1Ops = await db.getPendingSyncOperations(
+      'hh-1',
+      entityTypes: ['maintenance_asset', 'maintenance_log'],
+    );
+    expect(remainingHh1Ops.map((o) => o.entityId), ['local-log-1']);
+
+    // replaceMaintenanceDataForHousehold ordering & isolation
+    await db.replaceMaintenanceDataForHousehold(
+      householdId: 'hh-1',
+      assets: [
+        CachedAssetsCompanion.insert(
+          id: 'asset-z',
+          householdId: 'hh-1',
+          name: 'Z-Bomba',
+          category: 'PLUMBING',
+        ),
+        CachedAssetsCompanion.insert(
+          id: 'asset-a',
+          householdId: 'hh-1',
+          name: 'A-Heladera',
+          category: 'APPLIANCE',
+        ),
+      ],
+      logs: [
+        CachedMaintenanceLogsCompanion.insert(
+          id: 'log-old',
+          assetId: 'asset-a',
+          householdId: 'hh-1',
+          taskName: 'Limpieza previa',
+          serviceDate: const Value('2026-10-01'),
+        ),
+        CachedMaintenanceLogsCompanion.insert(
+          id: 'log-new',
+          assetId: 'asset-a',
+          householdId: 'hh-1',
+          taskName: 'Service reciente',
+          serviceDate: const Value('2026-12-15'),
+        ),
+      ],
+    );
+
+    expect((await db.getAssetsForHousehold('hh-1')).map((a) => a.id), [
+      'asset-a',
+      'asset-z',
+    ]);
+    expect(
+      (await db.getMaintenanceLogsForHousehold('hh-1')).map(
+        (l) => l.serviceDate,
+      ),
+      ['2026-12-15', '2026-10-01'],
+    );
+    expect((await db.getAssetsForHousehold('hh-2')).map((a) => a.id), [
+      'asset-hh2',
+    ]);
+    expect((await db.getMaintenanceLogsForHousehold('hh-2')).map((l) => l.id), [
+      'log-hh2',
+    ]);
+  });
 }

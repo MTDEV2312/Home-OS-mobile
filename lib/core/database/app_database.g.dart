@@ -4777,6 +4777,1473 @@ class CachedInventoryItemsCompanion
   }
 }
 
+class $CachedAssetsTable extends CachedAssets
+    with TableInfo<$CachedAssetsTable, CachedAsset> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedAssetsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _householdIdMeta = const VerificationMeta(
+    'householdId',
+  );
+  @override
+  late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
+    'household_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelNumberMeta = const VerificationMeta(
+    'modelNumber',
+  );
+  @override
+  late final GeneratedColumn<String> modelNumber = GeneratedColumn<String>(
+    'model_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serialNumberMeta = const VerificationMeta(
+    'serialNumber',
+  );
+  @override
+  late final GeneratedColumn<String> serialNumber = GeneratedColumn<String>(
+    'serial_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _purchaseDateMeta = const VerificationMeta(
+    'purchaseDate',
+  );
+  @override
+  late final GeneratedColumn<String> purchaseDate = GeneratedColumn<String>(
+    'purchase_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _warrantyExpiryMeta = const VerificationMeta(
+    'warrantyExpiry',
+  );
+  @override
+  late final GeneratedColumn<String> warrantyExpiry = GeneratedColumn<String>(
+    'warranty_expiry',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _locationMeta = const VerificationMeta(
+    'location',
+  );
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+    'location',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _manualUrlMeta = const VerificationMeta(
+    'manualUrl',
+  );
+  @override
+  late final GeneratedColumn<String> manualUrl = GeneratedColumn<String>(
+    'manual_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    householdId,
+    name,
+    category,
+    modelNumber,
+    serialNumber,
+    purchaseDate,
+    warrantyExpiry,
+    location,
+    manualUrl,
+    createdBy,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_assets';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedAsset> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('household_id')) {
+      context.handle(
+        _householdIdMeta,
+        householdId.isAcceptableOrUnknown(
+          data['household_id']!,
+          _householdIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('model_number')) {
+      context.handle(
+        _modelNumberMeta,
+        modelNumber.isAcceptableOrUnknown(
+          data['model_number']!,
+          _modelNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('serial_number')) {
+      context.handle(
+        _serialNumberMeta,
+        serialNumber.isAcceptableOrUnknown(
+          data['serial_number']!,
+          _serialNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('purchase_date')) {
+      context.handle(
+        _purchaseDateMeta,
+        purchaseDate.isAcceptableOrUnknown(
+          data['purchase_date']!,
+          _purchaseDateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('warranty_expiry')) {
+      context.handle(
+        _warrantyExpiryMeta,
+        warrantyExpiry.isAcceptableOrUnknown(
+          data['warranty_expiry']!,
+          _warrantyExpiryMeta,
+        ),
+      );
+    }
+    if (data.containsKey('location')) {
+      context.handle(
+        _locationMeta,
+        location.isAcceptableOrUnknown(data['location']!, _locationMeta),
+      );
+    }
+    if (data.containsKey('manual_url')) {
+      context.handle(
+        _manualUrlMeta,
+        manualUrl.isAcceptableOrUnknown(data['manual_url']!, _manualUrlMeta),
+      );
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CachedAsset map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedAsset(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      householdId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}household_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      modelNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_number'],
+      ),
+      serialNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}serial_number'],
+      ),
+      purchaseDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}purchase_date'],
+      ),
+      warrantyExpiry: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}warranty_expiry'],
+      ),
+      location: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}location'],
+      ),
+      manualUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}manual_url'],
+      ),
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
+    );
+  }
+
+  @override
+  $CachedAssetsTable createAlias(String alias) {
+    return $CachedAssetsTable(attachedDatabase, alias);
+  }
+}
+
+class CachedAsset extends DataClass implements Insertable<CachedAsset> {
+  final String id;
+  final String householdId;
+  final String name;
+  final String category;
+  final String? modelNumber;
+  final String? serialNumber;
+  final String? purchaseDate;
+  final String? warrantyExpiry;
+  final String? location;
+  final String? manualUrl;
+  final String? createdBy;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  const CachedAsset({
+    required this.id,
+    required this.householdId,
+    required this.name,
+    required this.category,
+    this.modelNumber,
+    this.serialNumber,
+    this.purchaseDate,
+    this.warrantyExpiry,
+    this.location,
+    this.manualUrl,
+    this.createdBy,
+    this.createdAt,
+    this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['household_id'] = Variable<String>(householdId);
+    map['name'] = Variable<String>(name);
+    map['category'] = Variable<String>(category);
+    if (!nullToAbsent || modelNumber != null) {
+      map['model_number'] = Variable<String>(modelNumber);
+    }
+    if (!nullToAbsent || serialNumber != null) {
+      map['serial_number'] = Variable<String>(serialNumber);
+    }
+    if (!nullToAbsent || purchaseDate != null) {
+      map['purchase_date'] = Variable<String>(purchaseDate);
+    }
+    if (!nullToAbsent || warrantyExpiry != null) {
+      map['warranty_expiry'] = Variable<String>(warrantyExpiry);
+    }
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
+    }
+    if (!nullToAbsent || manualUrl != null) {
+      map['manual_url'] = Variable<String>(manualUrl);
+    }
+    if (!nullToAbsent || createdBy != null) {
+      map['created_by'] = Variable<String>(createdBy);
+    }
+    if (!nullToAbsent || createdAt != null) {
+      map['created_at'] = Variable<DateTime>(createdAt);
+    }
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
+    return map;
+  }
+
+  CachedAssetsCompanion toCompanion(bool nullToAbsent) {
+    return CachedAssetsCompanion(
+      id: Value(id),
+      householdId: Value(householdId),
+      name: Value(name),
+      category: Value(category),
+      modelNumber: modelNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(modelNumber),
+      serialNumber: serialNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serialNumber),
+      purchaseDate: purchaseDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(purchaseDate),
+      warrantyExpiry: warrantyExpiry == null && nullToAbsent
+          ? const Value.absent()
+          : Value(warrantyExpiry),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
+      manualUrl: manualUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(manualUrl),
+      createdBy: createdBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdBy),
+      createdAt: createdAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdAt),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
+    );
+  }
+
+  factory CachedAsset.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedAsset(
+      id: serializer.fromJson<String>(json['id']),
+      householdId: serializer.fromJson<String>(json['householdId']),
+      name: serializer.fromJson<String>(json['name']),
+      category: serializer.fromJson<String>(json['category']),
+      modelNumber: serializer.fromJson<String?>(json['modelNumber']),
+      serialNumber: serializer.fromJson<String?>(json['serialNumber']),
+      purchaseDate: serializer.fromJson<String?>(json['purchaseDate']),
+      warrantyExpiry: serializer.fromJson<String?>(json['warrantyExpiry']),
+      location: serializer.fromJson<String?>(json['location']),
+      manualUrl: serializer.fromJson<String?>(json['manualUrl']),
+      createdBy: serializer.fromJson<String?>(json['createdBy']),
+      createdAt: serializer.fromJson<DateTime?>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'householdId': serializer.toJson<String>(householdId),
+      'name': serializer.toJson<String>(name),
+      'category': serializer.toJson<String>(category),
+      'modelNumber': serializer.toJson<String?>(modelNumber),
+      'serialNumber': serializer.toJson<String?>(serialNumber),
+      'purchaseDate': serializer.toJson<String?>(purchaseDate),
+      'warrantyExpiry': serializer.toJson<String?>(warrantyExpiry),
+      'location': serializer.toJson<String?>(location),
+      'manualUrl': serializer.toJson<String?>(manualUrl),
+      'createdBy': serializer.toJson<String?>(createdBy),
+      'createdAt': serializer.toJson<DateTime?>(createdAt),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
+    };
+  }
+
+  CachedAsset copyWith({
+    String? id,
+    String? householdId,
+    String? name,
+    String? category,
+    Value<String?> modelNumber = const Value.absent(),
+    Value<String?> serialNumber = const Value.absent(),
+    Value<String?> purchaseDate = const Value.absent(),
+    Value<String?> warrantyExpiry = const Value.absent(),
+    Value<String?> location = const Value.absent(),
+    Value<String?> manualUrl = const Value.absent(),
+    Value<String?> createdBy = const Value.absent(),
+    Value<DateTime?> createdAt = const Value.absent(),
+    Value<DateTime?> updatedAt = const Value.absent(),
+  }) => CachedAsset(
+    id: id ?? this.id,
+    householdId: householdId ?? this.householdId,
+    name: name ?? this.name,
+    category: category ?? this.category,
+    modelNumber: modelNumber.present ? modelNumber.value : this.modelNumber,
+    serialNumber: serialNumber.present ? serialNumber.value : this.serialNumber,
+    purchaseDate: purchaseDate.present ? purchaseDate.value : this.purchaseDate,
+    warrantyExpiry: warrantyExpiry.present
+        ? warrantyExpiry.value
+        : this.warrantyExpiry,
+    location: location.present ? location.value : this.location,
+    manualUrl: manualUrl.present ? manualUrl.value : this.manualUrl,
+    createdBy: createdBy.present ? createdBy.value : this.createdBy,
+    createdAt: createdAt.present ? createdAt.value : this.createdAt,
+    updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
+  );
+  CachedAsset copyWithCompanion(CachedAssetsCompanion data) {
+    return CachedAsset(
+      id: data.id.present ? data.id.value : this.id,
+      householdId: data.householdId.present
+          ? data.householdId.value
+          : this.householdId,
+      name: data.name.present ? data.name.value : this.name,
+      category: data.category.present ? data.category.value : this.category,
+      modelNumber: data.modelNumber.present
+          ? data.modelNumber.value
+          : this.modelNumber,
+      serialNumber: data.serialNumber.present
+          ? data.serialNumber.value
+          : this.serialNumber,
+      purchaseDate: data.purchaseDate.present
+          ? data.purchaseDate.value
+          : this.purchaseDate,
+      warrantyExpiry: data.warrantyExpiry.present
+          ? data.warrantyExpiry.value
+          : this.warrantyExpiry,
+      location: data.location.present ? data.location.value : this.location,
+      manualUrl: data.manualUrl.present ? data.manualUrl.value : this.manualUrl,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedAsset(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('modelNumber: $modelNumber, ')
+          ..write('serialNumber: $serialNumber, ')
+          ..write('purchaseDate: $purchaseDate, ')
+          ..write('warrantyExpiry: $warrantyExpiry, ')
+          ..write('location: $location, ')
+          ..write('manualUrl: $manualUrl, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    householdId,
+    name,
+    category,
+    modelNumber,
+    serialNumber,
+    purchaseDate,
+    warrantyExpiry,
+    location,
+    manualUrl,
+    createdBy,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedAsset &&
+          other.id == this.id &&
+          other.householdId == this.householdId &&
+          other.name == this.name &&
+          other.category == this.category &&
+          other.modelNumber == this.modelNumber &&
+          other.serialNumber == this.serialNumber &&
+          other.purchaseDate == this.purchaseDate &&
+          other.warrantyExpiry == this.warrantyExpiry &&
+          other.location == this.location &&
+          other.manualUrl == this.manualUrl &&
+          other.createdBy == this.createdBy &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CachedAssetsCompanion extends UpdateCompanion<CachedAsset> {
+  final Value<String> id;
+  final Value<String> householdId;
+  final Value<String> name;
+  final Value<String> category;
+  final Value<String?> modelNumber;
+  final Value<String?> serialNumber;
+  final Value<String?> purchaseDate;
+  final Value<String?> warrantyExpiry;
+  final Value<String?> location;
+  final Value<String?> manualUrl;
+  final Value<String?> createdBy;
+  final Value<DateTime?> createdAt;
+  final Value<DateTime?> updatedAt;
+  final Value<int> rowid;
+  const CachedAssetsCompanion({
+    this.id = const Value.absent(),
+    this.householdId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.category = const Value.absent(),
+    this.modelNumber = const Value.absent(),
+    this.serialNumber = const Value.absent(),
+    this.purchaseDate = const Value.absent(),
+    this.warrantyExpiry = const Value.absent(),
+    this.location = const Value.absent(),
+    this.manualUrl = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedAssetsCompanion.insert({
+    required String id,
+    required String householdId,
+    required String name,
+    required String category,
+    this.modelNumber = const Value.absent(),
+    this.serialNumber = const Value.absent(),
+    this.purchaseDate = const Value.absent(),
+    this.warrantyExpiry = const Value.absent(),
+    this.location = const Value.absent(),
+    this.manualUrl = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       householdId = Value(householdId),
+       name = Value(name),
+       category = Value(category);
+  static Insertable<CachedAsset> custom({
+    Expression<String>? id,
+    Expression<String>? householdId,
+    Expression<String>? name,
+    Expression<String>? category,
+    Expression<String>? modelNumber,
+    Expression<String>? serialNumber,
+    Expression<String>? purchaseDate,
+    Expression<String>? warrantyExpiry,
+    Expression<String>? location,
+    Expression<String>? manualUrl,
+    Expression<String>? createdBy,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (householdId != null) 'household_id': householdId,
+      if (name != null) 'name': name,
+      if (category != null) 'category': category,
+      if (modelNumber != null) 'model_number': modelNumber,
+      if (serialNumber != null) 'serial_number': serialNumber,
+      if (purchaseDate != null) 'purchase_date': purchaseDate,
+      if (warrantyExpiry != null) 'warranty_expiry': warrantyExpiry,
+      if (location != null) 'location': location,
+      if (manualUrl != null) 'manual_url': manualUrl,
+      if (createdBy != null) 'created_by': createdBy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedAssetsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? householdId,
+    Value<String>? name,
+    Value<String>? category,
+    Value<String?>? modelNumber,
+    Value<String?>? serialNumber,
+    Value<String?>? purchaseDate,
+    Value<String?>? warrantyExpiry,
+    Value<String?>? location,
+    Value<String?>? manualUrl,
+    Value<String?>? createdBy,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return CachedAssetsCompanion(
+      id: id ?? this.id,
+      householdId: householdId ?? this.householdId,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      modelNumber: modelNumber ?? this.modelNumber,
+      serialNumber: serialNumber ?? this.serialNumber,
+      purchaseDate: purchaseDate ?? this.purchaseDate,
+      warrantyExpiry: warrantyExpiry ?? this.warrantyExpiry,
+      location: location ?? this.location,
+      manualUrl: manualUrl ?? this.manualUrl,
+      createdBy: createdBy ?? this.createdBy,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (householdId.present) {
+      map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (modelNumber.present) {
+      map['model_number'] = Variable<String>(modelNumber.value);
+    }
+    if (serialNumber.present) {
+      map['serial_number'] = Variable<String>(serialNumber.value);
+    }
+    if (purchaseDate.present) {
+      map['purchase_date'] = Variable<String>(purchaseDate.value);
+    }
+    if (warrantyExpiry.present) {
+      map['warranty_expiry'] = Variable<String>(warrantyExpiry.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
+    if (manualUrl.present) {
+      map['manual_url'] = Variable<String>(manualUrl.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedAssetsCompanion(')
+          ..write('id: $id, ')
+          ..write('householdId: $householdId, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('modelNumber: $modelNumber, ')
+          ..write('serialNumber: $serialNumber, ')
+          ..write('purchaseDate: $purchaseDate, ')
+          ..write('warrantyExpiry: $warrantyExpiry, ')
+          ..write('location: $location, ')
+          ..write('manualUrl: $manualUrl, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CachedMaintenanceLogsTable extends CachedMaintenanceLogs
+    with TableInfo<$CachedMaintenanceLogsTable, CachedMaintenanceLog> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedMaintenanceLogsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _assetIdMeta = const VerificationMeta(
+    'assetId',
+  );
+  @override
+  late final GeneratedColumn<String> assetId = GeneratedColumn<String>(
+    'asset_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _householdIdMeta = const VerificationMeta(
+    'householdId',
+  );
+  @override
+  late final GeneratedColumn<String> householdId = GeneratedColumn<String>(
+    'household_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _taskNameMeta = const VerificationMeta(
+    'taskName',
+  );
+  @override
+  late final GeneratedColumn<String> taskName = GeneratedColumn<String>(
+    'task_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _performedByMeta = const VerificationMeta(
+    'performedBy',
+  );
+  @override
+  late final GeneratedColumn<String> performedBy = GeneratedColumn<String>(
+    'performed_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serviceDateMeta = const VerificationMeta(
+    'serviceDate',
+  );
+  @override
+  late final GeneratedColumn<String> serviceDate = GeneratedColumn<String>(
+    'service_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _costMeta = const VerificationMeta('cost');
+  @override
+  late final GeneratedColumn<double> cost = GeneratedColumn<double>(
+    'cost',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nextServiceDateMeta = const VerificationMeta(
+    'nextServiceDate',
+  );
+  @override
+  late final GeneratedColumn<String> nextServiceDate = GeneratedColumn<String>(
+    'next_service_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    assetId,
+    householdId,
+    taskName,
+    performedBy,
+    serviceDate,
+    cost,
+    notes,
+    nextServiceDate,
+    createdBy,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_maintenance_logs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedMaintenanceLog> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('asset_id')) {
+      context.handle(
+        _assetIdMeta,
+        assetId.isAcceptableOrUnknown(data['asset_id']!, _assetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_assetIdMeta);
+    }
+    if (data.containsKey('household_id')) {
+      context.handle(
+        _householdIdMeta,
+        householdId.isAcceptableOrUnknown(
+          data['household_id']!,
+          _householdIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_householdIdMeta);
+    }
+    if (data.containsKey('task_name')) {
+      context.handle(
+        _taskNameMeta,
+        taskName.isAcceptableOrUnknown(data['task_name']!, _taskNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_taskNameMeta);
+    }
+    if (data.containsKey('performed_by')) {
+      context.handle(
+        _performedByMeta,
+        performedBy.isAcceptableOrUnknown(
+          data['performed_by']!,
+          _performedByMeta,
+        ),
+      );
+    }
+    if (data.containsKey('service_date')) {
+      context.handle(
+        _serviceDateMeta,
+        serviceDate.isAcceptableOrUnknown(
+          data['service_date']!,
+          _serviceDateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cost')) {
+      context.handle(
+        _costMeta,
+        cost.isAcceptableOrUnknown(data['cost']!, _costMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('next_service_date')) {
+      context.handle(
+        _nextServiceDateMeta,
+        nextServiceDate.isAcceptableOrUnknown(
+          data['next_service_date']!,
+          _nextServiceDateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CachedMaintenanceLog map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedMaintenanceLog(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      assetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_id'],
+      )!,
+      householdId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}household_id'],
+      )!,
+      taskName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}task_name'],
+      )!,
+      performedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}performed_by'],
+      ),
+      serviceDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}service_date'],
+      ),
+      cost: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}cost'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      nextServiceDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}next_service_date'],
+      ),
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+    );
+  }
+
+  @override
+  $CachedMaintenanceLogsTable createAlias(String alias) {
+    return $CachedMaintenanceLogsTable(attachedDatabase, alias);
+  }
+}
+
+class CachedMaintenanceLog extends DataClass
+    implements Insertable<CachedMaintenanceLog> {
+  final String id;
+  final String assetId;
+  final String householdId;
+  final String taskName;
+  final String? performedBy;
+  final String? serviceDate;
+  final double? cost;
+  final String? notes;
+  final String? nextServiceDate;
+  final String? createdBy;
+  final DateTime? createdAt;
+  const CachedMaintenanceLog({
+    required this.id,
+    required this.assetId,
+    required this.householdId,
+    required this.taskName,
+    this.performedBy,
+    this.serviceDate,
+    this.cost,
+    this.notes,
+    this.nextServiceDate,
+    this.createdBy,
+    this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['asset_id'] = Variable<String>(assetId);
+    map['household_id'] = Variable<String>(householdId);
+    map['task_name'] = Variable<String>(taskName);
+    if (!nullToAbsent || performedBy != null) {
+      map['performed_by'] = Variable<String>(performedBy);
+    }
+    if (!nullToAbsent || serviceDate != null) {
+      map['service_date'] = Variable<String>(serviceDate);
+    }
+    if (!nullToAbsent || cost != null) {
+      map['cost'] = Variable<double>(cost);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    if (!nullToAbsent || nextServiceDate != null) {
+      map['next_service_date'] = Variable<String>(nextServiceDate);
+    }
+    if (!nullToAbsent || createdBy != null) {
+      map['created_by'] = Variable<String>(createdBy);
+    }
+    if (!nullToAbsent || createdAt != null) {
+      map['created_at'] = Variable<DateTime>(createdAt);
+    }
+    return map;
+  }
+
+  CachedMaintenanceLogsCompanion toCompanion(bool nullToAbsent) {
+    return CachedMaintenanceLogsCompanion(
+      id: Value(id),
+      assetId: Value(assetId),
+      householdId: Value(householdId),
+      taskName: Value(taskName),
+      performedBy: performedBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(performedBy),
+      serviceDate: serviceDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serviceDate),
+      cost: cost == null && nullToAbsent ? const Value.absent() : Value(cost),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      nextServiceDate: nextServiceDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nextServiceDate),
+      createdBy: createdBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdBy),
+      createdAt: createdAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdAt),
+    );
+  }
+
+  factory CachedMaintenanceLog.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedMaintenanceLog(
+      id: serializer.fromJson<String>(json['id']),
+      assetId: serializer.fromJson<String>(json['assetId']),
+      householdId: serializer.fromJson<String>(json['householdId']),
+      taskName: serializer.fromJson<String>(json['taskName']),
+      performedBy: serializer.fromJson<String?>(json['performedBy']),
+      serviceDate: serializer.fromJson<String?>(json['serviceDate']),
+      cost: serializer.fromJson<double?>(json['cost']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      nextServiceDate: serializer.fromJson<String?>(json['nextServiceDate']),
+      createdBy: serializer.fromJson<String?>(json['createdBy']),
+      createdAt: serializer.fromJson<DateTime?>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'assetId': serializer.toJson<String>(assetId),
+      'householdId': serializer.toJson<String>(householdId),
+      'taskName': serializer.toJson<String>(taskName),
+      'performedBy': serializer.toJson<String?>(performedBy),
+      'serviceDate': serializer.toJson<String?>(serviceDate),
+      'cost': serializer.toJson<double?>(cost),
+      'notes': serializer.toJson<String?>(notes),
+      'nextServiceDate': serializer.toJson<String?>(nextServiceDate),
+      'createdBy': serializer.toJson<String?>(createdBy),
+      'createdAt': serializer.toJson<DateTime?>(createdAt),
+    };
+  }
+
+  CachedMaintenanceLog copyWith({
+    String? id,
+    String? assetId,
+    String? householdId,
+    String? taskName,
+    Value<String?> performedBy = const Value.absent(),
+    Value<String?> serviceDate = const Value.absent(),
+    Value<double?> cost = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    Value<String?> nextServiceDate = const Value.absent(),
+    Value<String?> createdBy = const Value.absent(),
+    Value<DateTime?> createdAt = const Value.absent(),
+  }) => CachedMaintenanceLog(
+    id: id ?? this.id,
+    assetId: assetId ?? this.assetId,
+    householdId: householdId ?? this.householdId,
+    taskName: taskName ?? this.taskName,
+    performedBy: performedBy.present ? performedBy.value : this.performedBy,
+    serviceDate: serviceDate.present ? serviceDate.value : this.serviceDate,
+    cost: cost.present ? cost.value : this.cost,
+    notes: notes.present ? notes.value : this.notes,
+    nextServiceDate: nextServiceDate.present
+        ? nextServiceDate.value
+        : this.nextServiceDate,
+    createdBy: createdBy.present ? createdBy.value : this.createdBy,
+    createdAt: createdAt.present ? createdAt.value : this.createdAt,
+  );
+  CachedMaintenanceLog copyWithCompanion(CachedMaintenanceLogsCompanion data) {
+    return CachedMaintenanceLog(
+      id: data.id.present ? data.id.value : this.id,
+      assetId: data.assetId.present ? data.assetId.value : this.assetId,
+      householdId: data.householdId.present
+          ? data.householdId.value
+          : this.householdId,
+      taskName: data.taskName.present ? data.taskName.value : this.taskName,
+      performedBy: data.performedBy.present
+          ? data.performedBy.value
+          : this.performedBy,
+      serviceDate: data.serviceDate.present
+          ? data.serviceDate.value
+          : this.serviceDate,
+      cost: data.cost.present ? data.cost.value : this.cost,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      nextServiceDate: data.nextServiceDate.present
+          ? data.nextServiceDate.value
+          : this.nextServiceDate,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedMaintenanceLog(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('householdId: $householdId, ')
+          ..write('taskName: $taskName, ')
+          ..write('performedBy: $performedBy, ')
+          ..write('serviceDate: $serviceDate, ')
+          ..write('cost: $cost, ')
+          ..write('notes: $notes, ')
+          ..write('nextServiceDate: $nextServiceDate, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    assetId,
+    householdId,
+    taskName,
+    performedBy,
+    serviceDate,
+    cost,
+    notes,
+    nextServiceDate,
+    createdBy,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedMaintenanceLog &&
+          other.id == this.id &&
+          other.assetId == this.assetId &&
+          other.householdId == this.householdId &&
+          other.taskName == this.taskName &&
+          other.performedBy == this.performedBy &&
+          other.serviceDate == this.serviceDate &&
+          other.cost == this.cost &&
+          other.notes == this.notes &&
+          other.nextServiceDate == this.nextServiceDate &&
+          other.createdBy == this.createdBy &&
+          other.createdAt == this.createdAt);
+}
+
+class CachedMaintenanceLogsCompanion
+    extends UpdateCompanion<CachedMaintenanceLog> {
+  final Value<String> id;
+  final Value<String> assetId;
+  final Value<String> householdId;
+  final Value<String> taskName;
+  final Value<String?> performedBy;
+  final Value<String?> serviceDate;
+  final Value<double?> cost;
+  final Value<String?> notes;
+  final Value<String?> nextServiceDate;
+  final Value<String?> createdBy;
+  final Value<DateTime?> createdAt;
+  final Value<int> rowid;
+  const CachedMaintenanceLogsCompanion({
+    this.id = const Value.absent(),
+    this.assetId = const Value.absent(),
+    this.householdId = const Value.absent(),
+    this.taskName = const Value.absent(),
+    this.performedBy = const Value.absent(),
+    this.serviceDate = const Value.absent(),
+    this.cost = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.nextServiceDate = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedMaintenanceLogsCompanion.insert({
+    required String id,
+    required String assetId,
+    required String householdId,
+    required String taskName,
+    this.performedBy = const Value.absent(),
+    this.serviceDate = const Value.absent(),
+    this.cost = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.nextServiceDate = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       assetId = Value(assetId),
+       householdId = Value(householdId),
+       taskName = Value(taskName);
+  static Insertable<CachedMaintenanceLog> custom({
+    Expression<String>? id,
+    Expression<String>? assetId,
+    Expression<String>? householdId,
+    Expression<String>? taskName,
+    Expression<String>? performedBy,
+    Expression<String>? serviceDate,
+    Expression<double>? cost,
+    Expression<String>? notes,
+    Expression<String>? nextServiceDate,
+    Expression<String>? createdBy,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (assetId != null) 'asset_id': assetId,
+      if (householdId != null) 'household_id': householdId,
+      if (taskName != null) 'task_name': taskName,
+      if (performedBy != null) 'performed_by': performedBy,
+      if (serviceDate != null) 'service_date': serviceDate,
+      if (cost != null) 'cost': cost,
+      if (notes != null) 'notes': notes,
+      if (nextServiceDate != null) 'next_service_date': nextServiceDate,
+      if (createdBy != null) 'created_by': createdBy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedMaintenanceLogsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? assetId,
+    Value<String>? householdId,
+    Value<String>? taskName,
+    Value<String?>? performedBy,
+    Value<String?>? serviceDate,
+    Value<double?>? cost,
+    Value<String?>? notes,
+    Value<String?>? nextServiceDate,
+    Value<String?>? createdBy,
+    Value<DateTime?>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return CachedMaintenanceLogsCompanion(
+      id: id ?? this.id,
+      assetId: assetId ?? this.assetId,
+      householdId: householdId ?? this.householdId,
+      taskName: taskName ?? this.taskName,
+      performedBy: performedBy ?? this.performedBy,
+      serviceDate: serviceDate ?? this.serviceDate,
+      cost: cost ?? this.cost,
+      notes: notes ?? this.notes,
+      nextServiceDate: nextServiceDate ?? this.nextServiceDate,
+      createdBy: createdBy ?? this.createdBy,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (assetId.present) {
+      map['asset_id'] = Variable<String>(assetId.value);
+    }
+    if (householdId.present) {
+      map['household_id'] = Variable<String>(householdId.value);
+    }
+    if (taskName.present) {
+      map['task_name'] = Variable<String>(taskName.value);
+    }
+    if (performedBy.present) {
+      map['performed_by'] = Variable<String>(performedBy.value);
+    }
+    if (serviceDate.present) {
+      map['service_date'] = Variable<String>(serviceDate.value);
+    }
+    if (cost.present) {
+      map['cost'] = Variable<double>(cost.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (nextServiceDate.present) {
+      map['next_service_date'] = Variable<String>(nextServiceDate.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedMaintenanceLogsCompanion(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('householdId: $householdId, ')
+          ..write('taskName: $taskName, ')
+          ..write('performedBy: $performedBy, ')
+          ..write('serviceDate: $serviceDate, ')
+          ..write('cost: $cost, ')
+          ..write('notes: $notes, ')
+          ..write('nextServiceDate: $nextServiceDate, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $PendingSyncOperationsTable extends PendingSyncOperations
     with TableInfo<$PendingSyncOperationsTable, PendingSyncOperation> {
   @override
@@ -5257,6 +6724,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $CachedInventoryCategoriesTable(this);
   late final $CachedInventoryItemsTable cachedInventoryItems =
       $CachedInventoryItemsTable(this);
+  late final $CachedAssetsTable cachedAssets = $CachedAssetsTable(this);
+  late final $CachedMaintenanceLogsTable cachedMaintenanceLogs =
+      $CachedMaintenanceLogsTable(this);
   late final $PendingSyncOperationsTable pendingSyncOperations =
       $PendingSyncOperationsTable(this);
   @override
@@ -5273,6 +6743,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedShoppingListItems,
     cachedInventoryCategories,
     cachedInventoryItems,
+    cachedAssets,
+    cachedMaintenanceLogs,
     pendingSyncOperations,
   ];
 }
@@ -7852,6 +9324,730 @@ typedef $$CachedInventoryItemsTableProcessedTableManager =
       CachedInventoryItem,
       PrefetchHooks Function()
     >;
+typedef $$CachedAssetsTableCreateCompanionBuilder =
+    CachedAssetsCompanion Function({
+      required String id,
+      required String householdId,
+      required String name,
+      required String category,
+      Value<String?> modelNumber,
+      Value<String?> serialNumber,
+      Value<String?> purchaseDate,
+      Value<String?> warrantyExpiry,
+      Value<String?> location,
+      Value<String?> manualUrl,
+      Value<String?> createdBy,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$CachedAssetsTableUpdateCompanionBuilder =
+    CachedAssetsCompanion Function({
+      Value<String> id,
+      Value<String> householdId,
+      Value<String> name,
+      Value<String> category,
+      Value<String?> modelNumber,
+      Value<String?> serialNumber,
+      Value<String?> purchaseDate,
+      Value<String?> warrantyExpiry,
+      Value<String?> location,
+      Value<String?> manualUrl,
+      Value<String?> createdBy,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$CachedAssetsTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedAssetsTable> {
+  $$CachedAssetsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelNumber => $composableBuilder(
+    column: $table.modelNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serialNumber => $composableBuilder(
+    column: $table.serialNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get purchaseDate => $composableBuilder(
+    column: $table.purchaseDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get warrantyExpiry => $composableBuilder(
+    column: $table.warrantyExpiry,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get manualUrl => $composableBuilder(
+    column: $table.manualUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedAssetsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedAssetsTable> {
+  $$CachedAssetsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelNumber => $composableBuilder(
+    column: $table.modelNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serialNumber => $composableBuilder(
+    column: $table.serialNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get purchaseDate => $composableBuilder(
+    column: $table.purchaseDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get warrantyExpiry => $composableBuilder(
+    column: $table.warrantyExpiry,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get manualUrl => $composableBuilder(
+    column: $table.manualUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedAssetsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedAssetsTable> {
+  $$CachedAssetsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get modelNumber => $composableBuilder(
+    column: $table.modelNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get serialNumber => $composableBuilder(
+    column: $table.serialNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get purchaseDate => $composableBuilder(
+    column: $table.purchaseDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get warrantyExpiry => $composableBuilder(
+    column: $table.warrantyExpiry,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<String> get manualUrl =>
+      $composableBuilder(column: $table.manualUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CachedAssetsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedAssetsTable,
+          CachedAsset,
+          $$CachedAssetsTableFilterComposer,
+          $$CachedAssetsTableOrderingComposer,
+          $$CachedAssetsTableAnnotationComposer,
+          $$CachedAssetsTableCreateCompanionBuilder,
+          $$CachedAssetsTableUpdateCompanionBuilder,
+          (
+            CachedAsset,
+            BaseReferences<_$AppDatabase, $CachedAssetsTable, CachedAsset>,
+          ),
+          CachedAsset,
+          PrefetchHooks Function()
+        > {
+  $$CachedAssetsTableTableManager(_$AppDatabase db, $CachedAssetsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedAssetsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedAssetsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CachedAssetsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> householdId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String?> modelNumber = const Value.absent(),
+                Value<String?> serialNumber = const Value.absent(),
+                Value<String?> purchaseDate = const Value.absent(),
+                Value<String?> warrantyExpiry = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<String?> manualUrl = const Value.absent(),
+                Value<String?> createdBy = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedAssetsCompanion(
+                id: id,
+                householdId: householdId,
+                name: name,
+                category: category,
+                modelNumber: modelNumber,
+                serialNumber: serialNumber,
+                purchaseDate: purchaseDate,
+                warrantyExpiry: warrantyExpiry,
+                location: location,
+                manualUrl: manualUrl,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String householdId,
+                required String name,
+                required String category,
+                Value<String?> modelNumber = const Value.absent(),
+                Value<String?> serialNumber = const Value.absent(),
+                Value<String?> purchaseDate = const Value.absent(),
+                Value<String?> warrantyExpiry = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<String?> manualUrl = const Value.absent(),
+                Value<String?> createdBy = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedAssetsCompanion.insert(
+                id: id,
+                householdId: householdId,
+                name: name,
+                category: category,
+                modelNumber: modelNumber,
+                serialNumber: serialNumber,
+                purchaseDate: purchaseDate,
+                warrantyExpiry: warrantyExpiry,
+                location: location,
+                manualUrl: manualUrl,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedAssetsTable, CachedAsset>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedAssetsTable,
+                    CachedAsset
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedAssetsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedAssetsTable,
+      CachedAsset,
+      $$CachedAssetsTableFilterComposer,
+      $$CachedAssetsTableOrderingComposer,
+      $$CachedAssetsTableAnnotationComposer,
+      $$CachedAssetsTableCreateCompanionBuilder,
+      $$CachedAssetsTableUpdateCompanionBuilder,
+      (
+        CachedAsset,
+        BaseReferences<_$AppDatabase, $CachedAssetsTable, CachedAsset>,
+      ),
+      CachedAsset,
+      PrefetchHooks Function()
+    >;
+typedef $$CachedMaintenanceLogsTableCreateCompanionBuilder =
+    CachedMaintenanceLogsCompanion Function({
+      required String id,
+      required String assetId,
+      required String householdId,
+      required String taskName,
+      Value<String?> performedBy,
+      Value<String?> serviceDate,
+      Value<double?> cost,
+      Value<String?> notes,
+      Value<String?> nextServiceDate,
+      Value<String?> createdBy,
+      Value<DateTime?> createdAt,
+      Value<int> rowid,
+    });
+typedef $$CachedMaintenanceLogsTableUpdateCompanionBuilder =
+    CachedMaintenanceLogsCompanion Function({
+      Value<String> id,
+      Value<String> assetId,
+      Value<String> householdId,
+      Value<String> taskName,
+      Value<String?> performedBy,
+      Value<String?> serviceDate,
+      Value<double?> cost,
+      Value<String?> notes,
+      Value<String?> nextServiceDate,
+      Value<String?> createdBy,
+      Value<DateTime?> createdAt,
+      Value<int> rowid,
+    });
+
+class $$CachedMaintenanceLogsTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedMaintenanceLogsTable> {
+  $$CachedMaintenanceLogsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get assetId => $composableBuilder(
+    column: $table.assetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get taskName => $composableBuilder(
+    column: $table.taskName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get performedBy => $composableBuilder(
+    column: $table.performedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serviceDate => $composableBuilder(
+    column: $table.serviceDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get cost => $composableBuilder(
+    column: $table.cost,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nextServiceDate => $composableBuilder(
+    column: $table.nextServiceDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedMaintenanceLogsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedMaintenanceLogsTable> {
+  $$CachedMaintenanceLogsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get assetId => $composableBuilder(
+    column: $table.assetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get taskName => $composableBuilder(
+    column: $table.taskName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get performedBy => $composableBuilder(
+    column: $table.performedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serviceDate => $composableBuilder(
+    column: $table.serviceDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get cost => $composableBuilder(
+    column: $table.cost,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nextServiceDate => $composableBuilder(
+    column: $table.nextServiceDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedMaintenanceLogsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedMaintenanceLogsTable> {
+  $$CachedMaintenanceLogsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get assetId =>
+      $composableBuilder(column: $table.assetId, builder: (column) => column);
+
+  GeneratedColumn<String> get householdId => $composableBuilder(
+    column: $table.householdId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get taskName =>
+      $composableBuilder(column: $table.taskName, builder: (column) => column);
+
+  GeneratedColumn<String> get performedBy => $composableBuilder(
+    column: $table.performedBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get serviceDate => $composableBuilder(
+    column: $table.serviceDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get cost =>
+      $composableBuilder(column: $table.cost, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get nextServiceDate => $composableBuilder(
+    column: $table.nextServiceDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$CachedMaintenanceLogsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedMaintenanceLogsTable,
+          CachedMaintenanceLog,
+          $$CachedMaintenanceLogsTableFilterComposer,
+          $$CachedMaintenanceLogsTableOrderingComposer,
+          $$CachedMaintenanceLogsTableAnnotationComposer,
+          $$CachedMaintenanceLogsTableCreateCompanionBuilder,
+          $$CachedMaintenanceLogsTableUpdateCompanionBuilder,
+          (
+            CachedMaintenanceLog,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedMaintenanceLogsTable,
+              CachedMaintenanceLog
+            >,
+          ),
+          CachedMaintenanceLog,
+          PrefetchHooks Function()
+        > {
+  $$CachedMaintenanceLogsTableTableManager(
+    _$AppDatabase db,
+    $CachedMaintenanceLogsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedMaintenanceLogsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$CachedMaintenanceLogsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CachedMaintenanceLogsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> assetId = const Value.absent(),
+                Value<String> householdId = const Value.absent(),
+                Value<String> taskName = const Value.absent(),
+                Value<String?> performedBy = const Value.absent(),
+                Value<String?> serviceDate = const Value.absent(),
+                Value<double?> cost = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String?> nextServiceDate = const Value.absent(),
+                Value<String?> createdBy = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedMaintenanceLogsCompanion(
+                id: id,
+                assetId: assetId,
+                householdId: householdId,
+                taskName: taskName,
+                performedBy: performedBy,
+                serviceDate: serviceDate,
+                cost: cost,
+                notes: notes,
+                nextServiceDate: nextServiceDate,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String assetId,
+                required String householdId,
+                required String taskName,
+                Value<String?> performedBy = const Value.absent(),
+                Value<String?> serviceDate = const Value.absent(),
+                Value<double?> cost = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String?> nextServiceDate = const Value.absent(),
+                Value<String?> createdBy = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedMaintenanceLogsCompanion.insert(
+                id: id,
+                assetId: assetId,
+                householdId: householdId,
+                taskName: taskName,
+                performedBy: performedBy,
+                serviceDate: serviceDate,
+                cost: cost,
+                notes: notes,
+                nextServiceDate: nextServiceDate,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $CachedMaintenanceLogsTable,
+                    CachedMaintenanceLog
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedMaintenanceLogsTable,
+                    CachedMaintenanceLog
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedMaintenanceLogsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedMaintenanceLogsTable,
+      CachedMaintenanceLog,
+      $$CachedMaintenanceLogsTableFilterComposer,
+      $$CachedMaintenanceLogsTableOrderingComposer,
+      $$CachedMaintenanceLogsTableAnnotationComposer,
+      $$CachedMaintenanceLogsTableCreateCompanionBuilder,
+      $$CachedMaintenanceLogsTableUpdateCompanionBuilder,
+      (
+        CachedMaintenanceLog,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedMaintenanceLogsTable,
+          CachedMaintenanceLog
+        >,
+      ),
+      CachedMaintenanceLog,
+      PrefetchHooks Function()
+    >;
 typedef $$PendingSyncOperationsTableCreateCompanionBuilder =
     PendingSyncOperationsCompanion Function({
       Value<int> id,
@@ -8150,6 +10346,10 @@ class $AppDatabaseManager {
       );
   $$CachedInventoryItemsTableTableManager get cachedInventoryItems =>
       $$CachedInventoryItemsTableTableManager(_db, _db.cachedInventoryItems);
+  $$CachedAssetsTableTableManager get cachedAssets =>
+      $$CachedAssetsTableTableManager(_db, _db.cachedAssets);
+  $$CachedMaintenanceLogsTableTableManager get cachedMaintenanceLogs =>
+      $$CachedMaintenanceLogsTableTableManager(_db, _db.cachedMaintenanceLogs);
   $$PendingSyncOperationsTableTableManager get pendingSyncOperations =>
       $$PendingSyncOperationsTableTableManager(_db, _db.pendingSyncOperations);
 }

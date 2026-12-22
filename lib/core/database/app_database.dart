@@ -142,6 +142,44 @@ class CachedInventoryItems extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Cached maintenance assets scoped by `household_id`.
+class CachedAssets extends Table {
+  TextColumn get id => text()();
+  TextColumn get householdId => text()();
+  TextColumn get name => text()();
+  TextColumn get category => text()();
+  TextColumn get modelNumber => text().nullable()();
+  TextColumn get serialNumber => text().nullable()();
+  TextColumn get purchaseDate => text().nullable()();
+  TextColumn get warrantyExpiry => text().nullable()();
+  TextColumn get location => text().nullable()();
+  TextColumn get manualUrl => text().nullable()();
+  TextColumn get createdBy => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Cached maintenance logs scoped by `household_id` and `asset_id`.
+class CachedMaintenanceLogs extends Table {
+  TextColumn get id => text()();
+  TextColumn get assetId => text()();
+  TextColumn get householdId => text()();
+  TextColumn get taskName => text()();
+  TextColumn get performedBy => text().nullable()();
+  TextColumn get serviceDate => text().nullable()();
+  RealColumn get cost => real().nullable()();
+  TextColumn get notes => text().nullable()();
+  TextColumn get nextServiceDate => text().nullable()();
+  TextColumn get createdBy => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Generic FIFO offline mutation queue scoped by `household_id`.
 class PendingSyncOperations extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -165,6 +203,8 @@ class PendingSyncOperations extends Table {
     CachedShoppingListItems,
     CachedInventoryCategories,
     CachedInventoryItems,
+    CachedAssets,
+    CachedMaintenanceLogs,
     PendingSyncOperations,
   ],
 )
@@ -176,7 +216,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -200,6 +240,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await m.createTable(cachedInventoryCategories);
         await m.createTable(cachedInventoryItems);
+      }
+      if (from < 6) {
+        await m.createTable(cachedAssets);
+        await m.createTable(cachedMaintenanceLogs);
       }
     },
   );
@@ -719,5 +763,162 @@ class AppDatabase extends _$AppDatabase {
           (t) => t.householdId.equals(householdId) & t.id.equals(itemId),
         ))
         .go();
+  }
+
+  /// Replaces cached maintenance assets and logs for [householdId].
+  Future<void> replaceMaintenanceDataForHousehold({
+    required String householdId,
+    required List<CachedAssetsCompanion> assets,
+    required List<CachedMaintenanceLogsCompanion> logs,
+  }) {
+    return transaction(() async {
+      await (delete(
+        cachedMaintenanceLogs,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await (delete(
+        cachedAssets,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      await batch((b) {
+        if (assets.isNotEmpty) b.insertAll(cachedAssets, assets);
+        if (logs.isNotEmpty) b.insertAll(cachedMaintenanceLogs, logs);
+      });
+    });
+  }
+
+  /// Inserts or updates a single maintenance asset in the local cache.
+  Future<void> upsertAsset(CachedAssetsCompanion asset) {
+    return into(cachedAssets).insertOnConflictUpdate(asset);
+  }
+
+  /// Inserts or updates a single maintenance log in the local cache.
+  Future<void> upsertMaintenanceLog(CachedMaintenanceLogsCompanion log) {
+    return into(cachedMaintenanceLogs).insertOnConflictUpdate(log);
+  }
+
+  /// Returns cached maintenance assets for [householdId] sorted by name.
+  Future<List<CachedAsset>> getAssetsForHousehold(String householdId) {
+    return (select(cachedAssets)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+  }
+
+  /// Returns cached maintenance logs for [householdId], most recent first.
+  Future<List<CachedMaintenanceLog>> getMaintenanceLogsForHousehold(
+    String householdId,
+  ) {
+    return (select(cachedMaintenanceLogs)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.serviceDate),
+            (t) => OrderingTerm.desc(t.createdAt),
+          ]))
+        .get();
+  }
+
+  /// Replaces a local asset ID and updates child logs and queued sync ops.
+  Future<void> replaceAssetId({
+    required String householdId,
+    required String localAssetId,
+    required CachedAssetsCompanion syncedAsset,
+  }) {
+    final syncedAssetId = syncedAsset.id.value;
+    return transaction(() async {
+      await (delete(cachedAssets)..where((t) => t.id.equals(localAssetId)))
+          .go();
+      await into(cachedAssets).insertOnConflictUpdate(syncedAsset);
+      await (update(cachedMaintenanceLogs)..where(
+            (t) =>
+                t.householdId.equals(householdId) &
+                t.assetId.equals(localAssetId),
+          ))
+          .write(CachedMaintenanceLogsCompanion(assetId: Value(syncedAssetId)));
+      await remapPendingSyncEntityId(
+        householdId: householdId,
+        entityType: 'maintenance_asset',
+        fromEntityId: localAssetId,
+        toEntityId: syncedAssetId,
+      );
+      final logOps = await getPendingSyncOperations(
+        householdId,
+        entityType: 'maintenance_log',
+      );
+      for (final op in logOps) {
+        final decoded = jsonDecode(op.payload);
+        if (decoded is Map && decoded['asset_id'] == localAssetId) {
+          final updatedPayload = Map<String, dynamic>.from(decoded);
+          updatedPayload['asset_id'] = syncedAssetId;
+          await (update(pendingSyncOperations)
+                ..where((t) => t.id.equals(op.id)))
+              .write(
+                PendingSyncOperationsCompanion(
+                  payload: Value(jsonEncode(updatedPayload)),
+                ),
+              );
+        }
+      }
+    });
+  }
+
+  /// Deletes a cached asset and its child logs scoped by [householdId].
+  Future<void> deleteAsset({
+    required String householdId,
+    required String assetId,
+  }) {
+    return transaction(() async {
+      await (delete(cachedMaintenanceLogs)..where(
+            (t) =>
+                t.householdId.equals(householdId) & t.assetId.equals(assetId),
+          ))
+          .go();
+      await (delete(cachedAssets)..where(
+            (t) => t.householdId.equals(householdId) & t.id.equals(assetId),
+          ))
+          .go();
+    });
+  }
+
+  /// Deletes queued sync operations for [assetId] and all of its child logs.
+  Future<void> deletePendingSyncOperationsForAsset({
+    required String householdId,
+    required String assetId,
+    Iterable<String> logIds = const [],
+  }) {
+    return transaction(() async {
+      final cachedChildRows =
+          await (select(cachedMaintenanceLogs)..where(
+                (t) =>
+                    t.householdId.equals(householdId) &
+                    t.assetId.equals(assetId),
+              ))
+              .get();
+      final childLogIds = <String>{
+        ...logIds,
+        for (final row in cachedChildRows) row.id,
+      };
+      await deletePendingSyncOperationsForEntity(
+        householdId: householdId,
+        entityType: 'maintenance_asset',
+        entityId: assetId,
+      );
+      final logOps = await getPendingSyncOperations(
+        householdId,
+        entityType: 'maintenance_log',
+      );
+      for (final op in logOps) {
+        var belongsToAsset = childLogIds.contains(op.entityId);
+        if (!belongsToAsset) {
+          try {
+            final decoded = jsonDecode(op.payload);
+            belongsToAsset = decoded is Map && decoded['asset_id'] == assetId;
+          } catch (_) {
+            belongsToAsset = false;
+          }
+        }
+        if (belongsToAsset) {
+          await deletePendingSyncOperation(op.id);
+        }
+      }
+    });
   }
 }
