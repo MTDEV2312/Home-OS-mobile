@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
@@ -46,6 +48,9 @@ class SettingsState {
     this.notifications = const NotificationPreferences(),
     this.displayName = '',
     this.email = '',
+    this.avatarUrl,
+    this.avatarKey,
+    this.avatarPreviewBytes,
     this.isLoading = false,
     this.isOffline = false,
   });
@@ -53,6 +58,9 @@ class SettingsState {
   final NotificationPreferences notifications;
   final String displayName;
   final String email;
+  final String? avatarUrl;
+  final String? avatarKey;
+  final Uint8List? avatarPreviewBytes;
   final bool isLoading;
   final bool isOffline;
 
@@ -60,6 +68,10 @@ class SettingsState {
     NotificationPreferences? notifications,
     String? displayName,
     String? email,
+    String? avatarUrl,
+    String? avatarKey,
+    Uint8List? avatarPreviewBytes,
+    bool clearAvatar = false,
     bool? isLoading,
     bool? isOffline,
   }) {
@@ -67,6 +79,11 @@ class SettingsState {
       notifications: notifications ?? this.notifications,
       displayName: displayName ?? this.displayName,
       email: email ?? this.email,
+      avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
+      avatarKey: clearAvatar ? null : (avatarKey ?? this.avatarKey),
+      avatarPreviewBytes: clearAvatar
+          ? null
+          : (avatarPreviewBytes ?? this.avatarPreviewBytes),
       isLoading: isLoading ?? this.isLoading,
       isOffline: isOffline ?? this.isOffline,
     );
@@ -81,6 +98,7 @@ class SettingsController extends Notifier<SettingsState> {
   @override
   SettingsState build() {
     final user = ref.watch(currentAuthUserProvider);
+    final avatar = ref.read(settingsGatewayProvider).readCurrentAvatar();
     _disposed = false;
     _userMutatedNotifs = false;
     ref.onDispose(() => _disposed = true);
@@ -89,6 +107,8 @@ class SettingsController extends Notifier<SettingsState> {
     return SettingsState(
       displayName: user?.name ?? '',
       email: user?.email ?? '',
+      avatarUrl: avatar.avatarUrl,
+      avatarKey: avatar.avatarKey,
       isLoading: true,
     );
   }
@@ -180,6 +200,89 @@ class SettingsController extends Notifier<SettingsState> {
     await ref.read(settingsGatewayProvider).updateDisplayName(trimmed);
     if (_disposed) return;
     state = state.copyWith(displayName: trimmed, isOffline: false);
+  }
+
+  /// Validates inputs and connectivity, then updates the user's password.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    if (currentPassword.isEmpty) {
+      throw const SettingsFailure('Ingresa tu contraseña actual.');
+    }
+    if (newPassword.length < 6) {
+      throw const SettingsFailure(
+        'La nueva contraseña debe tener al menos 6 caracteres.',
+      );
+    }
+    if (newPassword != confirmPassword) {
+      throw const SettingsFailure('Las contraseñas no coinciden.');
+    }
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      state = state.copyWith(isOffline: true);
+      throw const SettingsFailure(
+        'Se requiere conexión a internet para cambiar tu contraseña.',
+      );
+    }
+
+    await ref
+        .read(settingsGatewayProvider)
+        .changePassword(
+          currentPassword: currentPassword,
+          newPassword: newPassword,
+        );
+  }
+
+  /// Validates image/size/path and uploads a new profile avatar online.
+  Future<void> uploadAvatar(PickedAvatarFile file) async {
+    final userId = ref.read(currentAuthUserProvider)?.id;
+    if (userId == null || userId.isEmpty) {
+      throw const SettingsFailure('No hay sesión activa.');
+    }
+
+    buildSafeAvatarStoragePath(userId: userId, file: file, timestampMs: 0);
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      state = state.copyWith(isOffline: true);
+      throw const SettingsFailure(
+        'Se requiere conexión a internet para cambiar tu foto de perfil.',
+      );
+    }
+
+    final previousKey =
+        state.avatarKey ?? extractKeyFromAvatarUrl(state.avatarUrl);
+    final uploaded = await ref
+        .read(settingsGatewayProvider)
+        .uploadAvatar(userId: userId, file: file, previousKey: previousKey);
+    if (_disposed) return;
+
+    state = state.copyWith(
+      avatarUrl: uploaded.avatarUrl,
+      avatarKey: uploaded.avatarKey,
+      avatarPreviewBytes: file.bytes,
+      isOffline: false,
+    );
+  }
+
+  /// Deletes the authenticated user's profile avatar online.
+  Future<void> deleteAvatar() async {
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      state = state.copyWith(isOffline: true);
+      throw const SettingsFailure(
+        'Se requiere conexión a internet para eliminar tu foto de perfil.',
+      );
+    }
+
+    final key = state.avatarKey ?? extractKeyFromAvatarUrl(state.avatarUrl);
+    await ref.read(settingsGatewayProvider).deleteAvatar(avatarKey: key);
+    if (_disposed) return;
+
+    state = state.copyWith(clearAvatar: true, isOffline: false);
   }
 }
 

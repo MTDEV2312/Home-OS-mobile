@@ -67,7 +67,7 @@ Future<void> main() async {
           SharedPreferencesSettingsStore(prefs),
         ),
         settingsGatewayProvider.overrideWithValue(
-          SupabaseSettingsGateway(Supabase.instance.client.auth),
+          SupabaseSettingsGateway(Supabase.instance.client),
         ),
         appDatabaseProvider.overrideWithValue(database),
         dashboardGatewayProvider.overrideWithValue(

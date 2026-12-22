@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
@@ -88,7 +90,11 @@ class SettingsScreen extends ConsumerWidget {
               key: const Key('settings_profile_section'),
               displayName: settingsState.displayName,
               email: settingsState.email,
+              avatarUrl: settingsState.avatarUrl,
+              avatarPreviewBytes: settingsState.avatarPreviewBytes,
               onSaveName: settingsController.updateDisplayName,
+              onUploadAvatar: settingsController.uploadAvatar,
+              onDeleteAvatar: settingsController.deleteAvatar,
             ),
             const SizedBox(height: 16),
             _SettingsSectionCard(
@@ -131,6 +137,11 @@ class SettingsScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            _SecuritySection(
+              key: const Key('settings_security_section'),
+              onChangePassword: settingsController.changePassword,
+            ),
           ],
           ),
         ),
@@ -139,23 +150,31 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-class _ProfileSection extends StatefulWidget {
+class _ProfileSection extends ConsumerStatefulWidget {
   const _ProfileSection({
     super.key,
     required this.displayName,
     required this.email,
+    this.avatarUrl,
+    this.avatarPreviewBytes,
     required this.onSaveName,
+    required this.onUploadAvatar,
+    required this.onDeleteAvatar,
   });
 
   final String displayName;
   final String email;
+  final String? avatarUrl;
+  final Uint8List? avatarPreviewBytes;
   final Future<void> Function(String name) onSaveName;
+  final Future<void> Function(PickedAvatarFile file) onUploadAvatar;
+  final Future<void> Function() onDeleteAvatar;
 
   @override
-  State<_ProfileSection> createState() => _ProfileSectionState();
+  ConsumerState<_ProfileSection> createState() => _ProfileSectionState();
 }
 
-class _ProfileSectionState extends State<_ProfileSection> {
+class _ProfileSectionState extends ConsumerState<_ProfileSection> {
   late final TextEditingController _nameController;
   late final TextEditingController _emailController;
   String? _error;
@@ -198,6 +217,78 @@ class _ProfileSectionState extends State<_ProfileSection> {
     return parts.map((p) => p[0].toUpperCase()).join();
   }
 
+  Future<void> _pickAndUploadAvatar() async {
+    final messenger = ScaffoldMessenger.of(context);
+    PickedAvatarFile? picked;
+    try {
+      picked = await ref.read(avatarFilePickerProvider).pickAvatar();
+    } on SettingsFailure catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+
+    try {
+      await widget.onUploadAvatar(picked);
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Foto de perfil actualizada.')),
+        );
+    } on SettingsFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _isSaving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo actualizar tu foto de perfil.';
+        _isSaving = false;
+      });
+    }
+  }
+
+  Future<void> _deleteAvatar() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+
+    try {
+      await widget.onDeleteAvatar();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Foto de perfil eliminada.')),
+        );
+    } on SettingsFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _isSaving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo eliminar tu foto de perfil.';
+        _isSaving = false;
+      });
+    }
+  }
+
   Future<void> _saveProfile() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
@@ -234,6 +325,46 @@ class _ProfileSectionState extends State<_ProfileSection> {
     final displayLabel = widget.displayName.trim().isNotEmpty
         ? widget.displayName.trim()
         : (widget.email.isNotEmpty ? widget.email.split('@').first : 'Usuario');
+    final initialsAvatar = CircleAvatar(
+      key: const Key('settings_avatar_initials'),
+      radius: 24,
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
+      child: Text(
+        _initials(displayLabel),
+        style: theme.textTheme.titleMedium?.copyWith(
+          color: colors.onPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    final previewBytes = widget.avatarPreviewBytes;
+    final avatarUrl = widget.avatarUrl;
+    final hasAvatar =
+        previewBytes != null ||
+        (avatarUrl != null && avatarUrl.trim().isNotEmpty);
+    final avatarWidget = previewBytes != null
+        ? ClipOval(
+            child: Image.memory(
+              previewBytes,
+              key: const Key('settings_avatar_image'),
+              width: 48,
+              height: 48,
+              fit: BoxFit.cover,
+            ),
+          )
+        : (avatarUrl != null && avatarUrl.trim().isNotEmpty
+              ? ClipOval(
+                  child: Image.network(
+                    avatarUrl,
+                    key: const Key('settings_avatar_network_image'),
+                    width: 48,
+                    height: 48,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => initialsAvatar,
+                  ),
+                )
+              : initialsAvatar);
 
     return _SettingsSectionCard(
       title: 'Perfil',
@@ -242,18 +373,7 @@ class _ProfileSectionState extends State<_ProfileSection> {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 24,
-                backgroundColor: colors.primary,
-                foregroundColor: colors.onPrimary,
-                child: Text(
-                  _initials(displayLabel),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: colors.onPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              avatarWidget,
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -279,6 +399,33 @@ class _ProfileSectionState extends State<_ProfileSection> {
                   ],
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('settings_upload_avatar_button'),
+                onPressed: _isSaving ? null : _pickAndUploadAvatar,
+                icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                label: const Text('Cambiar foto'),
+              ),
+              if (hasAvatar)
+                OutlinedButton.icon(
+                  key: const Key('settings_delete_avatar_button'),
+                  onPressed: _isSaving ? null : _deleteAvatar,
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 16,
+                    color: colors.error,
+                  ),
+                  label: Text(
+                    'Eliminar foto',
+                    style: TextStyle(color: colors.error),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 16),
@@ -316,6 +463,179 @@ class _ProfileSectionState extends State<_ProfileSection> {
               key: const Key('settings_save_profile_button'),
               onPressed: _isSaving ? null : _saveProfile,
               child: const Text('Guardar cambios'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SecuritySection extends StatefulWidget {
+  const _SecuritySection({super.key, required this.onChangePassword});
+
+  final Future<void> Function({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  })
+  onChangePassword;
+
+  @override
+  State<_SecuritySection> createState() => _SecuritySectionState();
+}
+
+class _SecuritySectionState extends State<_SecuritySection> {
+  final _currentController = TextEditingController();
+  final _newController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _showCurrent = false;
+  bool _showNew = false;
+  bool _showConfirm = false;
+  bool _isSaving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _currentController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+
+    try {
+      await widget.onChangePassword(
+        currentPassword: _currentController.text,
+        newPassword: _newController.text,
+        confirmPassword: _confirmController.text,
+      );
+      if (!mounted) return;
+      _currentController.clear();
+      _newController.clear();
+      _confirmController.clear();
+      setState(() {
+        _showCurrent = false;
+        _showNew = false;
+        _showConfirm = false;
+        _isSaving = false;
+      });
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Contraseña actualizada.')),
+        );
+    } on SettingsFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _isSaving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo actualizar la contraseña.';
+        _isSaving = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    return _SettingsSectionCard(
+      title: 'Seguridad',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('settings_current_password_input'),
+            controller: _currentController,
+            obscureText: !_showCurrent,
+            enabled: !_isSaving,
+            decoration: InputDecoration(
+              labelText: 'Contraseña actual',
+              suffixIcon: IconButton(
+                key: const Key('settings_toggle_current_password'),
+                tooltip: _showCurrent
+                    ? 'Ocultar contraseña'
+                    : 'Mostrar contraseña',
+                onPressed: () => setState(() => _showCurrent = !_showCurrent),
+                icon: Icon(
+                  _showCurrent
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings_new_password_input'),
+            controller: _newController,
+            obscureText: !_showNew,
+            enabled: !_isSaving,
+            decoration: InputDecoration(
+              labelText: 'Nueva contraseña',
+              suffixIcon: IconButton(
+                key: const Key('settings_toggle_new_password'),
+                tooltip: _showNew ? 'Ocultar contraseña' : 'Mostrar contraseña',
+                onPressed: () => setState(() => _showNew = !_showNew),
+                icon: Icon(
+                  _showNew
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings_confirm_password_input'),
+            controller: _confirmController,
+            obscureText: !_showConfirm,
+            enabled: !_isSaving,
+            decoration: InputDecoration(
+              labelText: 'Confirmar nueva contraseña',
+              suffixIcon: IconButton(
+                key: const Key('settings_toggle_confirm_password'),
+                tooltip: _showConfirm
+                    ? 'Ocultar contraseña'
+                    : 'Mostrar contraseña',
+                onPressed: () => setState(() => _showConfirm = !_showConfirm),
+                icon: Icon(
+                  _showConfirm
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+              ),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              key: const Key('settings_password_error'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colors.error,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              key: const Key('settings_save_password_button'),
+              onPressed: _isSaving ? null : _submit,
+              child: const Text('Actualizar contraseña'),
             ),
           ),
         ],

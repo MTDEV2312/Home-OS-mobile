@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,6 +60,121 @@ void main() {
         user1Prefs,
       );
       expect(await memoryStore.readNotificationPreferences('user-b'), isNull);
+    },
+  );
+
+  test(
+    'validates avatar image type, 5MB limit, safe storage path, and extracts legacy or public avatar keys',
+    () {
+      final validFile = PickedAvatarFile(
+        name: 'foto.PNG',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        contentType: 'image/png',
+      );
+      expect(
+        buildSafeAvatarStoragePath(
+          userId: 'user-1',
+          file: validFile,
+          timestampMs: 1700000000,
+        ),
+        'user-1/avatar_1700000000.png',
+      );
+
+      final pdfFile = PickedAvatarFile(
+        name: 'doc.pdf',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        contentType: 'application/pdf',
+      );
+      expect(
+        () => buildSafeAvatarStoragePath(
+          userId: 'user-1',
+          file: pdfFile,
+          timestampMs: 1700000000,
+        ),
+        throwsA(
+          isA<SettingsFailure>().having(
+            (e) => e.message,
+            'message',
+            'Por favor selecciona una imagen válida.',
+          ),
+        ),
+      );
+
+      final oversized = PickedAvatarFile(
+        name: 'huge.jpg',
+        bytes: Uint8List(maxAvatarSizeBytes + 1),
+        contentType: 'image/jpeg',
+      );
+      expect(
+        () => buildSafeAvatarStoragePath(
+          userId: 'user-1',
+          file: oversized,
+          timestampMs: 1700000000,
+        ),
+        throwsA(
+          isA<SettingsFailure>().having(
+            (e) => e.message,
+            'message',
+            'La imagen debe pesar menos de 5MB.',
+          ),
+        ),
+      );
+
+      final traversalName = PickedAvatarFile(
+        name: '../evil.png',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        contentType: 'image/png',
+      );
+      expect(
+        () => buildSafeAvatarStoragePath(
+          userId: 'user-1',
+          file: traversalName,
+          timestampMs: 1700000000,
+        ),
+        throwsA(
+          isA<SettingsFailure>().having(
+            (e) => e.message,
+            'message',
+            'Ruta de archivo inválida.',
+          ),
+        ),
+      );
+
+      expect(
+        () => buildSafeAvatarStoragePath(
+          userId: '../admin',
+          file: validFile,
+          timestampMs: 1700000000,
+        ),
+        throwsA(
+          isA<SettingsFailure>().having(
+            (e) => e.message,
+            'message',
+            'Ruta de archivo inválida.',
+          ),
+        ),
+      );
+
+      expect(
+        extractKeyFromAvatarUrl(
+          'https://demo.supabase.co/storage/v1/object/public/avatars/user-1/avatar_123.jpg',
+        ),
+        'user-1/avatar_123.jpg',
+      );
+      expect(
+        extractKeyFromAvatarUrl(
+          'https://cdn.example/objects/user-1/old%20pic.png',
+        ),
+        'user-1/old pic.png',
+      );
+      expect(
+        extractKeyFromAvatarUrl(
+          'https://demo.supabase.co/storage/v1/object/public/avatars/../secret.jpg',
+        ),
+        isNull,
+      );
+      expect(extractKeyFromAvatarUrl(null), isNull);
+      expect(extractKeyFromAvatarUrl(''), isNull);
     },
   );
 }

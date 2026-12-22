@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -193,6 +195,18 @@ class SettingsFailure implements Exception {
   String toString() => message;
 }
 
+/// Current profile avatar metadata stored in Supabase user metadata.
+class UserAvatarInfo {
+  const UserAvatarInfo({this.avatarUrl, this.avatarKey});
+
+  final String? avatarUrl;
+  final String? avatarKey;
+
+  bool get hasAvatar =>
+      (avatarUrl != null && avatarUrl!.trim().isNotEmpty) ||
+      (avatarKey != null && avatarKey!.trim().isNotEmpty);
+}
+
 /// Remote user-settings contract decoupled from Supabase SDK details.
 abstract interface class SettingsGateway {
   Future<NotificationPreferences?> readCloudNotificationPreferences();
@@ -202,6 +216,21 @@ abstract interface class SettingsGateway {
   );
 
   Future<void> updateDisplayName(String name);
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+
+  UserAvatarInfo readCurrentAvatar();
+
+  Future<UserAvatarInfo> uploadAvatar({
+    required String userId,
+    required PickedAvatarFile file,
+    String? previousKey,
+  });
+
+  Future<void> deleteAvatar({String? avatarKey});
 }
 
 /// Safe empty default for unrelated widget tests.
@@ -220,6 +249,159 @@ class EmptySettingsGateway implements SettingsGateway {
 
   @override
   Future<void> updateDisplayName(String name) async {}
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {}
+
+  @override
+  UserAvatarInfo readCurrentAvatar() => const UserAvatarInfo();
+
+  @override
+  Future<UserAvatarInfo> uploadAvatar({
+    required String userId,
+    required PickedAvatarFile file,
+    String? previousKey,
+  }) async {
+    return const UserAvatarInfo();
+  }
+
+  @override
+  Future<void> deleteAvatar({String? avatarKey}) async {}
+}
+
+/// Maximum allowed avatar image size (5 MB).
+const maxAvatarSizeBytes = 5 * 1024 * 1024;
+
+/// Selected avatar image payload returned by [AvatarFilePicker].
+class PickedAvatarFile {
+  const PickedAvatarFile({
+    required this.name,
+    required this.bytes,
+    required this.contentType,
+  });
+
+  final String name;
+  final Uint8List bytes;
+  final String contentType;
+}
+
+/// Validates image type, size, and traversal safety, returning storage path.
+String buildSafeAvatarStoragePath({
+  required String userId,
+  required PickedAvatarFile file,
+  required int timestampMs,
+}) {
+  if (!file.contentType.trim().toLowerCase().startsWith('image/')) {
+    throw const SettingsFailure('Por favor selecciona una imagen válida.');
+  }
+  if (file.bytes.isEmpty) {
+    throw const SettingsFailure('No se pudo leer la imagen seleccionada.');
+  }
+  if (file.bytes.length > maxAvatarSizeBytes) {
+    throw const SettingsFailure('La imagen debe pesar menos de 5MB.');
+  }
+
+  final safeUserId = userId.trim();
+  final safeName = file.name.trim();
+  if (safeUserId.isEmpty ||
+      safeUserId.contains('..') ||
+      safeUserId.contains('/') ||
+      safeUserId.contains('\\') ||
+      safeName.isEmpty ||
+      safeName.contains('..') ||
+      safeName.contains('/') ||
+      safeName.contains('\\')) {
+    throw const SettingsFailure('Ruta de archivo inválida.');
+  }
+
+  final dotIndex = safeName.lastIndexOf('.');
+  var ext = 'jpg';
+  if (dotIndex >= 0 && dotIndex < safeName.length - 1) {
+    final candidate = safeName.substring(dotIndex + 1).toLowerCase();
+    if (candidate.length <= 10 && RegExp(r'^[a-z0-9]+$').hasMatch(candidate)) {
+      ext = candidate;
+    }
+  }
+
+  final path = '$safeUserId/avatar_$timestampMs.$ext';
+  if (path.contains('..')) {
+    throw const SettingsFailure('Ruta de archivo inválida.');
+  }
+  return path;
+}
+
+/// Extracts a Supabase Storage key from a public or legacy avatar URL.
+String? extractKeyFromAvatarUrl(String? url) {
+  if (url == null || url.trim().isEmpty) return null;
+  final raw = url.trim();
+  if (raw.contains('..')) return null;
+
+  final parsed = Uri.tryParse(raw);
+  final candidate = parsed != null && parsed.path.isNotEmpty
+      ? Uri.decodeComponent(parsed.path)
+      : Uri.decodeComponent(raw.split('?').first);
+  if (candidate.contains('..')) return null;
+
+  final publicMatch = RegExp(r'/object/public/avatars/(.+)$').firstMatch(
+    candidate,
+  );
+  if (publicMatch != null) {
+    final key = publicMatch.group(1)?.trim();
+    if (key != null && key.isNotEmpty && !key.contains('..')) return key;
+  }
+
+  final legacyMatch = RegExp(r'/objects/(.+)$').firstMatch(candidate);
+  if (legacyMatch != null) {
+    final key = legacyMatch.group(1)?.trim();
+    if (key != null && key.isNotEmpty && !key.contains('..')) return key;
+  }
+
+  return null;
+}
+
+/// Injectable port for selecting a profile avatar image.
+abstract interface class AvatarFilePicker {
+  Future<PickedAvatarFile?> pickAvatar();
+}
+
+/// Default [AvatarFilePicker] backed by `package:file_picker` (`FileType.image`).
+class FilePickerAvatarFilePicker implements AvatarFilePicker {
+  const FilePickerAvatarFilePicker();
+
+  @override
+  Future<PickedAvatarFile?> pickAvatar() async {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return null;
+
+    final file = files.first;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) {
+      throw const SettingsFailure('No se pudo leer la imagen seleccionada.');
+    }
+
+    return PickedAvatarFile(
+      name: file.name,
+      bytes: bytes,
+      contentType: _avatarMimeType(file.name),
+    );
+  }
+
+  String _avatarMimeType(String fileName) {
+    final dotIndex = fileName.lastIndexOf('.');
+    if (dotIndex < 0 || dotIndex == fileName.length - 1) {
+      return 'application/octet-stream';
+    }
+    return switch (fileName.substring(dotIndex + 1).toLowerCase()) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      _ => 'application/octet-stream',
+    };
+  }
 }
 
 /// Provides the active [SettingsPreferencesStore] implementation.
@@ -230,4 +412,9 @@ final settingsPreferencesStoreProvider = Provider<SettingsPreferencesStore>(
 /// Provides the active [SettingsGateway] implementation.
 final settingsGatewayProvider = Provider<SettingsGateway>(
   (ref) => const EmptySettingsGateway(),
+);
+
+/// Provides the active [AvatarFilePicker] implementation.
+final avatarFilePickerProvider = Provider<AvatarFilePicker>(
+  (ref) => const FilePickerAvatarFilePicker(),
 );
