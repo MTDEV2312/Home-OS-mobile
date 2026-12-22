@@ -129,6 +129,9 @@ class FakeMaintenanceGateway implements MaintenanceGateway {
   final Map<String, List<MaintenanceLogModel>> _logsByHousehold;
   int createAssetCalls = 0;
   int deleteAssetCalls = 0;
+  int createLogCalls = 0;
+  int updateLogCalls = 0;
+  int deleteLogCalls = 0;
 
   @override
   Future<MaintenanceData> getMaintenanceData(String householdId) async {
@@ -170,6 +173,64 @@ class FakeMaintenanceGateway implements MaintenanceGateway {
     deleteAssetCalls++;
     _assetsByHousehold[householdId]?.removeWhere((a) => a.id == assetId);
     _logsByHousehold[householdId]?.removeWhere((l) => l.assetId == assetId);
+  }
+
+  @override
+  Future<MaintenanceLogModel> createMaintenanceLog({
+    required String householdId,
+    required CreateMaintenanceLogInput input,
+  }) async {
+    createLogCalls++;
+    final created = MaintenanceLogModel(
+      id: 'srv-log-$createLogCalls',
+      assetId: input.assetId,
+      householdId: householdId,
+      taskName: input.taskName,
+      performedBy: input.performedBy,
+      serviceDate: input.serviceDate,
+      cost: input.cost,
+      notes: input.notes,
+      nextServiceDate: input.nextServiceDate,
+      createdBy: input.createdBy,
+    );
+    _logsByHousehold.putIfAbsent(householdId, () => []).insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<MaintenanceLogModel> updateMaintenanceLog({
+    required String householdId,
+    required String logId,
+    required CreateMaintenanceLogInput input,
+  }) async {
+    updateLogCalls++;
+    final logs = _logsByHousehold.putIfAbsent(householdId, () => []);
+    final index = logs.indexWhere((l) => l.id == logId);
+    final existing = logs[index];
+    final updated = MaintenanceLogModel(
+      id: existing.id,
+      assetId: existing.assetId,
+      householdId: householdId,
+      taskName: input.taskName,
+      performedBy: input.performedBy,
+      serviceDate: input.serviceDate,
+      cost: input.cost,
+      notes: input.notes,
+      nextServiceDate: input.nextServiceDate,
+      createdBy: existing.createdBy,
+      createdAt: existing.createdAt,
+    );
+    logs[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> deleteMaintenanceLog({
+    required String householdId,
+    required String logId,
+  }) async {
+    deleteLogCalls++;
+    _logsByHousehold[householdId]?.removeWhere((l) => l.id == logId);
   }
 
   void removeAssetExternally(String householdId, String assetId) {
@@ -1270,6 +1331,1068 @@ void main() {
       expect(find.text('Caldera'), findsNothing);
       expect(find.text('Fantasma'), findsNothing);
       expect(await db.getAssetsForHousehold('hh-1'), hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'registers a maintenance log online with quick date shortcuts, validates fields, and updates asset status and cache',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final maintenanceGateway = FakeMaintenanceGateway(
+        assetsByHousehold: const {
+          'hh-1': [
+            AssetModel(
+              id: 'asset-1',
+              householdId: 'hh-1',
+              name: 'Caldera',
+              category: AssetCategory.plumbing,
+            ),
+          ],
+        },
+        logsByHousehold: const {
+          'hh-1': [
+            MaintenanceLogModel(
+              id: 'log-old',
+              assetId: 'asset-1',
+              householdId: 'hh-1',
+              taskName: 'Revisión previa',
+              serviceDate: '2026-01-15',
+              nextServiceDate: '2026-12-10',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_maintenance_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_asset-1')),
+          matching: find.text('Atrasado'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_stat_overdue')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('maintenance_add_log_asset-1')));
+      await tester.pumpAndSettle();
+
+      final performedByField = tester.widget<TextField>(
+        find.byKey(const Key('log_performed_by_field')),
+      );
+      final serviceDateField = tester.widget<TextField>(
+        find.byKey(const Key('log_service_date_field')),
+      );
+      expect(performedByField.controller?.text, 'Ana Terán');
+      expect(serviceDateField.controller?.text, '2026-12-20');
+
+      // Validation 1: empty task
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('log_form_error'))).data,
+        contains('La tarea realizada es obligatoria'),
+      );
+      expect(maintenanceGateway.createLogCalls, 0);
+
+      // Validation 2: negative cost
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Limpieza de quemador',
+      );
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '-50');
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('log_form_error'))).data,
+        contains('El costo debe ser mayor o igual a 0'),
+      );
+      expect(maintenanceGateway.createLogCalls, 0);
+
+      // Validation 3: invalid next service date
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '125.5');
+      await tester.ensureVisible(
+        find.byKey(const Key('log_next_service_date_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('log_next_service_date_field')),
+        '2027-02-30',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('log_form_error'))).data,
+        contains('La fecha de próximo mantenimiento'),
+      );
+      expect(maintenanceGateway.createLogCalls, 0);
+
+      // Quick date shortcut '+6 meses' + valid submit
+      await tester.ensureVisible(find.byKey(const Key('log_suggest_6m')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('log_suggest_6m')));
+      await tester.pumpAndSettle();
+
+      final nextServiceField = tester.widget<TextField>(
+        find.byKey(const Key('log_next_service_date_field')),
+      );
+      expect(nextServiceField.controller?.text, '2027-06-20');
+
+      await tester.ensureVisible(find.byKey(const Key('log_notes_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_notes_field')),
+        'Incluye garantía',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('save_log_button')), findsNothing);
+      expect(maintenanceGateway.createLogCalls, 1);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_asset-1')),
+          matching: find.text('Al día'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_asset-1')),
+          matching: find.text('Último: 2026-12-20 · Próximo: 2027-06-20'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_stat_overdue')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_stat_upcoming')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_stat_total')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      final cachedLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      expect(cachedLogs, hasLength(2));
+      final createdLog = cachedLogs.firstWhere((l) => l.id == 'srv-log-1');
+      expect(createdLog.taskName, 'Limpieza de quemador');
+      expect(createdLog.performedBy, 'Ana Terán');
+      expect(createdLog.cost, 125.5);
+      expect(createdLog.serviceDate, '2026-12-20');
+      expect(createdLog.nextServiceDate, '2027-06-20');
+      expect(createdLog.notes, 'Incluye garantía');
+      expect(createdLog.createdBy, 'user-1');
+    },
+  );
+
+  testWidgets(
+    'views asset maintenance history, edits a log, and deletes a log online with confirmation updating asset status',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final maintenanceGateway = FakeMaintenanceGateway(
+        assetsByHousehold: const {
+          'hh-1': [
+            AssetModel(
+              id: 'asset-1',
+              householdId: 'hh-1',
+              name: 'Caldera',
+              category: AssetCategory.plumbing,
+            ),
+          ],
+        },
+        logsByHousehold: const {
+          'hh-1': [
+            MaintenanceLogModel(
+              id: 'log-1',
+              assetId: 'asset-1',
+              householdId: 'hh-1',
+              taskName: 'Revisión anual',
+              performedBy: 'Técnico',
+              serviceDate: '2026-01-15',
+              nextServiceDate: '2026-12-10',
+              cost: 80,
+            ),
+            MaintenanceLogModel(
+              id: 'log-2',
+              assetId: 'asset-1',
+              householdId: 'hh-1',
+              taskName: 'Limpieza de filtros',
+              performedBy: 'Ana Terán',
+              serviceDate: '2026-12-18',
+              nextServiceDate: '2027-06-18',
+              cost: 50,
+              notes: 'Ok',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_maintenance_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_asset-1')),
+          matching: find.text('Al día'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('maintenance_history_asset-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('maintenance_history_sheet')), findsOneWidget);
+      expect(find.byKey(const Key('maintenance_log_log-2')), findsOneWidget);
+      expect(find.byKey(const Key('maintenance_log_log-1')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('maintenance_log_log-2'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('maintenance_log_log-1'))).dy,
+        ),
+      );
+
+      // Edit log-2
+      await tester.tap(find.byKey(const Key('maintenance_log_edit_log-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Editar mantenimiento'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('log_task_field')))
+            .controller
+            ?.text,
+        'Limpieza de filtros',
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Limpieza profunda',
+      );
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '95');
+      await tester.ensureVisible(
+        find.byKey(const Key('log_next_service_date_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('log_next_service_date_field')),
+        '2027-01-05',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.updateLogCalls, 1);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_log_log-2')),
+          matching: find.text('Limpieza profunda'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_log_log-2')),
+          matching: find.textContaining('\$ 95'),
+        ),
+        findsOneWidget,
+      );
+
+      var cachedLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      final editedLog = cachedLogs.firstWhere((l) => l.id == 'log-2');
+      expect(editedLog.taskName, 'Limpieza profunda');
+      expect(editedLog.cost, 95);
+      expect(editedLog.nextServiceDate, '2027-01-05');
+
+      // Delete log-2: cancel first, then confirm
+      await tester.tap(find.byKey(const Key('maintenance_log_delete_log-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cancel_delete_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.deleteLogCalls, 0);
+      expect(find.byKey(const Key('maintenance_log_log-2')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('maintenance_log_delete_log-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.deleteLogCalls, 1);
+      expect(find.byKey(const Key('maintenance_log_log-2')), findsNothing);
+      expect(find.byKey(const Key('maintenance_log_log-1')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('close_history_sheet_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_asset-1')),
+          matching: find.text('Atrasado'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_stat_overdue')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      cachedLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      expect(cachedLogs.map((l) => l.id), ['log-1']);
+    },
+  );
+
+  testWidgets(
+    'registers, edits, and deletes maintenance logs offline including on local assets and cancels queued ops for unsynced local logs',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceMaintenanceDataForHousehold(
+        householdId: 'hh-1',
+        assets: [
+          CachedAssetsCompanion.insert(
+            id: 'asset-1',
+            householdId: 'hh-1',
+            name: 'Caldera',
+            category: 'PLUMBING',
+          ),
+        ],
+        logs: [
+          CachedMaintenanceLogsCompanion.insert(
+            id: 'log-1',
+            assetId: 'asset-1',
+            householdId: 'hh-1',
+            taskName: 'Revisión vieja',
+            serviceDate: const Value('2026-01-15'),
+            nextServiceDate: const Value('2026-12-10'),
+          ),
+          CachedMaintenanceLogsCompanion.insert(
+            id: 'log-2',
+            assetId: 'asset-1',
+            householdId: 'hh-1',
+            taskName: 'Limpieza reciente',
+            serviceDate: const Value('2026-12-18'),
+            nextServiceDate: const Value('2027-06-18'),
+            cost: const Value(50),
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final maintenanceGateway = FakeMaintenanceGateway();
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_maintenance_button')));
+      await tester.pumpAndSettle();
+
+      // 1. Create local asset 'Lavarropas' offline, then register a local log on it
+      await tester.tap(find.byKey(const Key('new_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('asset_name_field')));
+      await tester.enterText(
+        find.byKey(const Key('asset_name_field')),
+        'Lavarropas',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+
+      final cachedAssets = await db.getAssetsForHousehold('hh-1');
+      final localAssetId =
+          cachedAssets.firstWhere((a) => a.name == 'Lavarropas').id;
+      expect(localAssetId, startsWith('local-asset-'));
+
+      await tester.ensureVisible(
+        find.byKey(Key('maintenance_add_log_$localAssetId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('maintenance_add_log_$localAssetId')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Instalación',
+      );
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '100');
+      await tester.ensureVisible(find.byKey(const Key('log_suggest_3m')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('log_suggest_3m')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createLogCalls, 0);
+      expect(
+        find.descendant(
+          of: find.byKey(Key('maintenance_asset_$localAssetId')),
+          matching: find.text('Último: 2026-12-20 · Próximo: 2027-03-20'),
+        ),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_pending_sync_banner')),
+          matching: find.text('2 cambios pendientes de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+
+      // 2. Open history on asset-1: edit synced log-2, delete synced log-1,
+      // and create+edit+delete local log 'Temporal' (cancels queued ops)
+      await tester.ensureVisible(
+        find.byKey(const Key('maintenance_history_asset-1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('maintenance_history_asset-1')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('maintenance_log_edit_log-2')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Limpieza ajustada',
+      );
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '75');
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.updateLogCalls, 0);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_log_log-2')),
+          matching: find.text('Limpieza ajustada'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('maintenance_log_delete_log-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.deleteLogCalls, 0);
+      expect(find.byKey(const Key('maintenance_log_log-1')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('history_add_log_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Temporal',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      var cachedLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      final tempLogId =
+          cachedLogs.firstWhere((l) => l.taskName == 'Temporal').id;
+      expect(tempLogId, startsWith('local-log-'));
+
+      await tester.ensureVisible(
+        find.byKey(Key('maintenance_log_edit_$tempLogId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('maintenance_log_edit_$tempLogId')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '30');
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(Key('maintenance_log_delete_$tempLogId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('maintenance_log_delete_$tempLogId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(Key('maintenance_log_$tempLogId')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('close_history_sheet_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createAssetCalls, 0);
+      expect(maintenanceGateway.createLogCalls, 0);
+      expect(maintenanceGateway.updateLogCalls, 0);
+      expect(maintenanceGateway.deleteLogCalls, 0);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_pending_sync_banner')),
+          matching: find.text('4 cambios pendientes de sincronizar'),
+        ),
+        findsOneWidget,
+      );
+
+      cachedLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      expect(cachedLogs, hasLength(2));
+      final log2 = cachedLogs.firstWhere((l) => l.id == 'log-2');
+      expect(log2.taskName, 'Limpieza ajustada');
+      expect(log2.cost, 75);
+      final installLog =
+          cachedLogs.firstWhere((l) => l.taskName == 'Instalación');
+      expect(installLog.assetId, localAssetId);
+      expect(installLog.cost, 100);
+      expect(installLog.nextServiceDate, '2027-03-20');
+
+      final pendingOps = await db.getPendingSyncOperations(
+        'hh-1',
+        entityTypes: ['maintenance_asset', 'maintenance_log'],
+      );
+      expect(pendingOps, hasLength(4));
+      expect(pendingOps.any((o) => o.entityId == tempLogId), isFalse);
+      expect(pendingOps[0].entityType, 'maintenance_asset');
+      expect(pendingOps[0].operation, 'CREATE');
+      expect(pendingOps[0].entityId, localAssetId);
+
+      expect(pendingOps[1].entityType, 'maintenance_log');
+      expect(pendingOps[1].operation, 'CREATE');
+      expect(pendingOps[1].entityId, installLog.id);
+      final createLogPayload =
+          jsonDecode(pendingOps[1].payload) as Map<String, dynamic>;
+      expect(createLogPayload['asset_id'], localAssetId);
+
+      expect(pendingOps[2].entityType, 'maintenance_log');
+      expect(pendingOps[2].operation, 'UPDATE');
+      expect(pendingOps[2].entityId, 'log-2');
+      final updateLogPayload =
+          jsonDecode(pendingOps[2].payload) as Map<String, dynamic>;
+      expect(updateLogPayload['task_name'], 'Limpieza ajustada');
+      expect(updateLogPayload['cost'], 75);
+
+      expect(pendingOps[3].entityType, 'maintenance_log');
+      expect(pendingOps[3].operation, 'DELETE');
+      expect(pendingOps[3].entityId, 'log-1');
+    },
+  );
+
+  testWidgets(
+    'syncs queued offline parent assets and maintenance log creations, edits, and deletions in order on reconnect without duplicates',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      await db.replaceHouseholds('user-1', [
+        CachedHouseholdsCompanion.insert(
+          userId: 'user-1',
+          householdId: 'hh-1',
+          name: 'Casa Norte',
+          inviteCode: 'NORTE123',
+          ownerId: 'user-1',
+          role: 'OWNER',
+        ),
+      ]);
+      await db.replaceMaintenanceDataForHousehold(
+        householdId: 'hh-1',
+        assets: [
+          CachedAssetsCompanion.insert(
+            id: 'asset-1',
+            householdId: 'hh-1',
+            name: 'Caldera',
+            category: 'PLUMBING',
+          ),
+        ],
+        logs: [
+          CachedMaintenanceLogsCompanion.insert(
+            id: 'log-1',
+            assetId: 'asset-1',
+            householdId: 'hh-1',
+            taskName: 'Revisión vieja',
+            serviceDate: const Value('2026-01-15'),
+            nextServiceDate: const Value('2026-12-10'),
+          ),
+          CachedMaintenanceLogsCompanion.insert(
+            id: 'log-2',
+            assetId: 'asset-1',
+            householdId: 'hh-1',
+            taskName: 'Limpieza reciente',
+            serviceDate: const Value('2026-12-18'),
+            nextServiceDate: const Value('2027-06-18'),
+            cost: const Value(50),
+          ),
+        ],
+      );
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final maintenanceGateway = FakeMaintenanceGateway(
+        assetsByHousehold: const {
+          'hh-1': [
+            AssetModel(
+              id: 'asset-1',
+              householdId: 'hh-1',
+              name: 'Caldera',
+              category: AssetCategory.plumbing,
+            ),
+          ],
+        },
+        logsByHousehold: const {
+          'hh-1': [
+            MaintenanceLogModel(
+              id: 'log-1',
+              assetId: 'asset-1',
+              householdId: 'hh-1',
+              taskName: 'Revisión vieja',
+              serviceDate: '2026-01-15',
+              nextServiceDate: '2026-12-10',
+            ),
+            MaintenanceLogModel(
+              id: 'log-2',
+              assetId: 'asset-1',
+              householdId: 'hh-1',
+              taskName: 'Limpieza reciente',
+              serviceDate: '2026-12-18',
+              nextServiceDate: '2027-06-18',
+              cost: 50,
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: false);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_maintenance_button')));
+      await tester.pumpAndSettle();
+
+      // 1. Create local asset 'Lavarropas'
+      await tester.tap(find.byKey(const Key('new_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('asset_name_field')));
+      await tester.enterText(
+        find.byKey(const Key('asset_name_field')),
+        'Lavarropas',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+
+      final localAssets = await db.getAssetsForHousehold('hh-1');
+      final localAssetId =
+          localAssets.firstWhere((a) => a.name == 'Lavarropas').id;
+
+      // 2. Register local log 'Instalación' on localAssetId
+      await tester.ensureVisible(
+        find.byKey(Key('maintenance_add_log_$localAssetId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('maintenance_add_log_$localAssetId')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Instalación',
+      );
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '100');
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      var localLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      final localInstallLogId =
+          localLogs.firstWhere((l) => l.taskName == 'Instalación').id;
+
+      // 3. Edit local log 'Instalación' on localAssetId (cost 150, +6 meses)
+      await tester.ensureVisible(
+        find.byKey(Key('maintenance_history_$localAssetId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('maintenance_history_$localAssetId')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(Key('maintenance_log_edit_$localInstallLogId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '150');
+      await tester.ensureVisible(find.byKey(const Key('log_suggest_6m')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('log_suggest_6m')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('close_history_sheet_button')));
+      await tester.pumpAndSettle();
+
+      // 4. Open history of asset-1: edit log-2, delete log-1, create+delete 'Fantasma'
+      await tester.ensureVisible(
+        find.byKey(const Key('maintenance_history_asset-1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('maintenance_history_asset-1')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('maintenance_log_edit_log-2')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Limpieza final',
+      );
+      await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
+      await tester.enterText(find.byKey(const Key('log_cost_field')), '90');
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('maintenance_log_delete_log-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_log_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('history_add_log_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Fantasma',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      localLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      final fantasmaId =
+          localLogs.firstWhere((l) => l.taskName == 'Fantasma').id;
+      await tester.ensureVisible(
+        find.byKey(Key('maintenance_log_delete_$fantasmaId')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('maintenance_log_delete_$fantasmaId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('close_history_sheet_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createAssetCalls, 0);
+      expect(maintenanceGateway.createLogCalls, 0);
+      expect(maintenanceGateway.updateLogCalls, 0);
+      expect(maintenanceGateway.deleteLogCalls, 0);
+      expect(
+        await db.getPendingSyncOperations(
+          'hh-1',
+          entityTypes: ['maintenance_asset', 'maintenance_log'],
+        ),
+        hasLength(5),
+      );
+
+      // Reconnect triggers automatic parent-child FIFO sync
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createAssetCalls, 1);
+      expect(maintenanceGateway.createLogCalls, 1);
+      expect(maintenanceGateway.updateLogCalls, 2);
+      expect(maintenanceGateway.deleteLogCalls, 1);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('maintenance_offline_banner')), findsNothing);
+      expect(
+        find.byKey(const Key('maintenance_pending_sync_banner')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_srv-asset-1')),
+          matching: find.text('Lavarropas'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance_asset_srv-asset-1')),
+          matching: find.text('Último: 2026-12-20 · Próximo: 2027-06-20'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        await db.getPendingSyncOperations(
+          'hh-1',
+          entityTypes: ['maintenance_asset', 'maintenance_log'],
+        ),
+        isEmpty,
+      );
+
+      final syncedAssets = await db.getAssetsForHousehold('hh-1');
+      expect(syncedAssets.map((a) => a.id), ['asset-1', 'srv-asset-1']);
+      expect(syncedAssets.any((a) => a.id.startsWith('local-asset-')), isFalse);
+
+      final syncedLogs = await db.getMaintenanceLogsForHousehold('hh-1');
+      expect(syncedLogs, hasLength(2));
+      expect(syncedLogs.any((l) => l.id.startsWith('local-log-')), isFalse);
+      final syncedInstall =
+          syncedLogs.firstWhere((l) => l.id == 'srv-log-1');
+      expect(syncedInstall.assetId, 'srv-asset-1');
+      expect(syncedInstall.taskName, 'Instalación');
+      expect(syncedInstall.cost, 150);
+      expect(syncedInstall.nextServiceDate, '2027-06-20');
+
+      final syncedLog2 = syncedLogs.firstWhere((l) => l.id == 'log-2');
+      expect(syncedLog2.assetId, 'asset-1');
+      expect(syncedLog2.taskName, 'Limpieza final');
+      expect(syncedLog2.cost, 90);
+
+      // Idempotency check
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('maintenance_refresh_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createAssetCalls, 1);
+      expect(maintenanceGateway.createLogCalls, 1);
+      expect(maintenanceGateway.updateLogCalls, 2);
+      expect(maintenanceGateway.deleteLogCalls, 1);
+      expect(await db.getAssetsForHousehold('hh-1'), hasLength(2));
+      expect(await db.getMaintenanceLogsForHousehold('hh-1'), hasLength(2));
     },
   );
 }
