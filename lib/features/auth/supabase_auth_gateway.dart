@@ -15,6 +15,11 @@ class SupabaseAuthGateway implements AuthGateway {
       _auth.onAuthStateChange.map((data) => _mapUser(data.session?.user));
 
   @override
+  Stream<void> get onPasswordRecovery => _auth.onAuthStateChange
+      .where((data) => data.event == sb.AuthChangeEvent.passwordRecovery)
+      .map((_) {});
+
+  @override
   Future<void> signIn({
     required String email,
     required String password,
@@ -59,6 +64,45 @@ class SupabaseAuthGateway implements AuthGateway {
           fallback: 'No se pudo reenviar el enlace de verificación.',
         ),
       );
+    }
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    try {
+      await _auth.resetPasswordForEmail(
+        email,
+        redirectTo: passwordRecoveryRedirectUrl,
+      );
+    } on sb.AuthException catch (error) {
+      throw AuthFailure(
+        _mapErrorMessage(
+          error.message,
+          fallback: 'No se pudo enviar el correo de recuperación.',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> completePasswordReset({required String newPassword}) async {
+    try {
+      await _auth.updateUser(sb.UserAttributes(password: newPassword));
+    } on sb.AuthException catch (error) {
+      throw AuthFailure(
+        _mapErrorMessage(
+          error.message,
+          fallback:
+              'No se pudo restablecer la contraseña. El enlace puede haber expirado.',
+        ),
+      );
+    }
+    try {
+      await _auth.signOut(scope: sb.SignOutScope.global);
+    } catch (_) {
+      try {
+        await _auth.signOut();
+      } catch (_) {}
     }
   }
 

@@ -5,7 +5,9 @@ import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/core/theme/app_theme.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
+import 'package:home_os_mobile/features/auth/forgot_password_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
+import 'package:home_os_mobile/features/auth/reset_password_screen.dart';
 import 'package:home_os_mobile/features/auth/signup_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
@@ -116,6 +118,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     currentAuthUserProvider,
     (_, _) => refreshNotifier.refresh(),
   );
+  ref.listen<bool>(
+    passwordRecoveryActiveProvider,
+    (_, _) => refreshNotifier.refresh(),
+  );
   ref.listen<HouseholdState>(
     householdControllerProvider,
     (_, _) => refreshNotifier.refresh(),
@@ -125,11 +131,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
+      final isPasswordRecovery = ref.read(passwordRecoveryActiveProvider);
+      final onResetPassword = state.matchedLocation == '/reset-password';
+      if (isPasswordRecovery) {
+        return onResetPassword ? null : '/reset-password';
+      }
+
       final isLoggedIn = ref.read(currentAuthUserProvider) != null;
       final householdState = ref.read(householdControllerProvider);
       final onPublicAuth =
           state.matchedLocation == '/login' ||
-          state.matchedLocation == '/signup';
+          state.matchedLocation == '/signup' ||
+          state.matchedLocation == '/forgot-password' ||
+          onResetPassword;
       final onSetup = state.matchedLocation == '/household-setup';
       final isAddingNew = state.uri.queryParameters['new'] == '1';
 
@@ -154,6 +168,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/signup',
         builder: (context, state) => const SignupScreen(),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) => const ResetPasswordScreen(),
       ),
       GoRoute(
         path: '/household-setup',

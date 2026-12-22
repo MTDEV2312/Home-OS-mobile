@@ -11,48 +11,7 @@ import 'package:home_os_mobile/features/settings/settings_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
-class FakeAuthGateway implements AuthGateway {
-  FakeAuthGateway({AuthUser? initialUser}) : _currentUser = initialUser;
-
-  AuthUser? _currentUser;
-  final _controller = StreamController<AuthUser?>.broadcast();
-
-  @override
-  AuthUser? get currentUser => _currentUser;
-
-  @override
-  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
-
-  @override
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<SignUpResult> signUp({
-    required String name,
-    required String email,
-    required String password,
-  }) async {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<void> resendVerificationEmail({required String email}) async {}
-
-  @override
-  Future<void> signOut() async {
-    _currentUser = null;
-    _controller.add(null);
-  }
-
-  void dispose() {
-    _controller.close();
-  }
-}
+import '../../helpers/fake_auth_gateway.dart';
 
 class FakeHouseholdGateway implements HouseholdGateway {
   FakeHouseholdGateway({List<UserHousehold> households = const []})

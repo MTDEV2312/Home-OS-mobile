@@ -8,6 +8,8 @@ import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../helpers/fake_auth_gateway.dart';
+
 class _EmptyHouseholdGateway implements HouseholdGateway {
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
@@ -58,75 +60,6 @@ class FakeConnectivityMonitor implements ConnectivityMonitor {
   void setOnline(bool value) {
     online = value;
     _controller.add(value);
-  }
-
-  void dispose() {
-    _controller.close();
-  }
-}
-
-class FakeAuthGateway implements AuthGateway {
-  FakeAuthGateway({
-    AuthUser? initialUser,
-    this.requireEmailVerificationOnSignUp = true,
-  }) : _currentUser = initialUser;
-
-  final bool requireEmailVerificationOnSignUp;
-  AuthFailure? signUpError;
-  AuthFailure? resendError;
-  AuthUser? _currentUser;
-  int signInCalls = 0;
-  final List<({String name, String email, String password})> signUpCalls = [];
-  final List<String> resendVerificationEmails = [];
-  final _controller = StreamController<AuthUser?>.broadcast();
-
-  @override
-  AuthUser? get currentUser => _currentUser;
-
-  @override
-  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
-
-  @override
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
-    signInCalls += 1;
-    _currentUser = AuthUser(id: 'user-1', email: email);
-    _controller.add(_currentUser);
-  }
-
-  @override
-  Future<SignUpResult> signUp({
-    required String name,
-    required String email,
-    required String password,
-  }) async {
-    signUpCalls.add((name: name, email: email, password: password));
-    if (signUpError != null) {
-      throw signUpError!;
-    }
-    if (!requireEmailVerificationOnSignUp) {
-      _currentUser = AuthUser(id: 'user-1', email: email, name: name);
-      _controller.add(_currentUser);
-    }
-    return SignUpResult(
-      requiresEmailVerification: requireEmailVerificationOnSignUp,
-    );
-  }
-
-  @override
-  Future<void> resendVerificationEmail({required String email}) async {
-    resendVerificationEmails.add(email);
-    if (resendError != null) {
-      throw resendError!;
-    }
-  }
-
-  @override
-  Future<void> signOut() async {
-    _currentUser = null;
-    _controller.add(null);
   }
 
   void dispose() {

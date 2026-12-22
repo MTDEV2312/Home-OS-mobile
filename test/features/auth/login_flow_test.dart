@@ -1,11 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/fake_auth_gateway.dart';
 
 class _SeededHouseholdGateway implements HouseholdGateway {
   @override
@@ -58,60 +58,6 @@ class _SeededHouseholdGateway implements HouseholdGateway {
     required String householdId,
     required String userId,
   }) async {}
-}
-
-class FakeAuthGateway implements AuthGateway {
-  FakeAuthGateway({AuthUser? initialUser, this.signInError, this.signedInUser})
-      : _currentUser = initialUser;
-
-  final AuthFailure? signInError;
-  final AuthUser? signedInUser;
-  AuthUser? _currentUser;
-  int signInCalls = 0;
-  int signOutCalls = 0;
-  final _controller = StreamController<AuthUser?>.broadcast();
-
-  @override
-  AuthUser? get currentUser => _currentUser;
-
-  @override
-  Stream<AuthUser?> get onAuthStateChange => _controller.stream;
-
-  @override
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
-    signInCalls += 1;
-    if (signInError != null) {
-      throw signInError!;
-    }
-    _currentUser = signedInUser ?? AuthUser(id: 'user-1', email: email);
-    _controller.add(_currentUser);
-  }
-
-  @override
-  Future<SignUpResult> signUp({
-    required String name,
-    required String email,
-    required String password,
-  }) async {
-    throw UnimplementedError();
-  }
-
-  @override
-  Future<void> resendVerificationEmail({required String email}) async {}
-
-  @override
-  Future<void> signOut() async {
-    signOutCalls += 1;
-    _currentUser = null;
-    _controller.add(null);
-  }
-
-  void dispose() {
-    _controller.close();
-  }
 }
 
 void main() {
