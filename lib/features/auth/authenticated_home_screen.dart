@@ -188,6 +188,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 icon: const Icon(Icons.inventory_2_outlined),
                                 label: const Text('Inventario'),
                               ),
+                              OutlinedButton.icon(
+                                key: const Key('open_maintenance_button'),
+                                onPressed: () => context.go('/maintenance'),
+                                icon: const Icon(Icons.build_outlined),
+                                label: const Text('Mantenimiento'),
+                              ),
                             ],
                           ),
                         ],

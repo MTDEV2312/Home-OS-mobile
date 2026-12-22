@@ -19,6 +19,9 @@ import 'package:home_os_mobile/features/households/supabase_household_gateway.da
 import 'package:home_os_mobile/features/inventory/inventory_gateway.dart';
 import 'package:home_os_mobile/features/inventory/inventory_screen.dart';
 import 'package:home_os_mobile/features/inventory/supabase_inventory_gateway.dart';
+import 'package:home_os_mobile/features/maintenance/maintenance_gateway.dart';
+import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
+import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
 import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:home_os_mobile/features/shopping/shopping_screen.dart';
@@ -67,6 +70,9 @@ Future<void> main() async {
         ),
         inventoryGatewayProvider.overrideWithValue(
           SupabaseInventoryGateway(Supabase.instance.client),
+        ),
+        maintenanceGatewayProvider.overrideWithValue(
+          SupabaseMaintenanceGateway(Supabase.instance.client),
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
@@ -147,6 +153,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/inventory',
         builder: (context, state) => const InventoryScreen(),
+      ),
+      GoRoute(
+        path: '/maintenance',
+        builder: (context, state) => const MaintenanceScreen(),
       ),
       GoRoute(
         path: '/',
