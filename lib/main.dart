@@ -31,6 +31,9 @@ import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
 import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
+import 'package:home_os_mobile/features/realtime/household_realtime_coordinator.dart';
+import 'package:home_os_mobile/features/realtime/household_realtime_gateway.dart';
+import 'package:home_os_mobile/features/realtime/supabase_household_realtime_gateway.dart';
 import 'package:home_os_mobile/features/reports/reports_screen.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
@@ -98,6 +101,9 @@ Future<void> main() async {
         ),
         documentGatewayProvider.overrideWithValue(
           SupabaseDocumentGateway(Supabase.instance.client),
+        ),
+        householdRealtimeGatewayProvider.overrideWithValue(
+          SupabaseHouseholdRealtimeGateway(Supabase.instance.client),
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
@@ -252,6 +258,7 @@ class HomeOsApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     final themePreference = ref.watch(themePreferenceProvider);
+    ref.watch(householdRealtimeCoordinatorProvider);
     return MaterialApp.router(
       title: 'HomeOS',
       theme: lightTheme ?? AppTheme.light,

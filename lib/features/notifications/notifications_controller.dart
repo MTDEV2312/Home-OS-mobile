@@ -67,6 +67,22 @@ class NotificationsController extends Notifier<NotificationsState> {
     return const NotificationsState(isLoading: true);
   }
 
+  /// Reloads notifications for the active household from current dashboard and cache state.
+  Future<void> refresh() async {
+    final householdId = _householdId;
+    if (householdId == null || _disposed) return;
+
+    final token = ++_loadToken;
+    await _load(
+      token: token,
+      userId: _userId,
+      householdId: householdId,
+      dashboardState: ref.read(dashboardControllerProvider),
+      preferences: ref.read(settingsControllerProvider).notifications,
+      now: ref.read(clockProvider)(),
+    );
+  }
+
   Future<void> _load({
     required int token,
     required String userId,
