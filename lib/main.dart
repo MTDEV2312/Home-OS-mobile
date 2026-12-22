@@ -9,6 +9,9 @@ import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/supabase_dashboard_gateway.dart';
+import 'package:home_os_mobile/features/documents/document_gateway.dart';
+import 'package:home_os_mobile/features/documents/documents_screen.dart';
+import 'package:home_os_mobile/features/documents/supabase_document_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expenses_screen.dart';
 import 'package:home_os_mobile/features/expenses/supabase_expense_gateway.dart';
@@ -73,6 +76,9 @@ Future<void> main() async {
         ),
         maintenanceGatewayProvider.overrideWithValue(
           SupabaseMaintenanceGateway(Supabase.instance.client),
+        ),
+        documentGatewayProvider.overrideWithValue(
+          SupabaseDocumentGateway(Supabase.instance.client),
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
@@ -157,6 +163,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/maintenance',
         builder: (context, state) => const MaintenanceScreen(),
+      ),
+      GoRoute(
+        path: '/documents',
+        builder: (context, state) => const DocumentsScreen(),
       ),
       GoRoute(
         path: '/',
