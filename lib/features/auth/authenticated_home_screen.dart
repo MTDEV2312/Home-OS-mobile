@@ -200,6 +200,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 icon: const Icon(Icons.folder_outlined),
                                 label: const Text('Documentos'),
                               ),
+                              OutlinedButton.icon(
+                                key: const Key('open_reports_button'),
+                                onPressed: () => context.go('/reports'),
+                                icon: const Icon(Icons.bar_chart_outlined),
+                                label: const Text('Reportes'),
+                              ),
                             ],
                           ),
                         ],
