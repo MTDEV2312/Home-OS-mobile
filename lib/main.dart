@@ -6,6 +6,7 @@ import 'package:home_os_mobile/core/theme/app_theme.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/login_screen.dart';
+import 'package:home_os_mobile/features/auth/signup_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/supabase_dashboard_gateway.dart';
@@ -126,14 +127,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final isLoggedIn = ref.read(currentAuthUserProvider) != null;
       final householdState = ref.read(householdControllerProvider);
-      final onLogin = state.matchedLocation == '/login';
+      final onPublicAuth =
+          state.matchedLocation == '/login' ||
+          state.matchedLocation == '/signup';
       final onSetup = state.matchedLocation == '/household-setup';
       final isAddingNew = state.uri.queryParameters['new'] == '1';
 
       if (!isLoggedIn) {
-        return onLogin ? null : '/login';
+        return onPublicAuth ? null : '/login';
       }
-      if (onLogin) {
+      if (onPublicAuth) {
         return '/';
       }
       if (!householdState.isLoading) {
@@ -148,6 +151,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const SignupScreen(),
+      ),
       GoRoute(
         path: '/household-setup',
         builder: (context, state) => HouseholdSetupScreen(

@@ -20,11 +20,24 @@ class AuthUser {
   final String? name;
 }
 
+/// Result of an account registration request.
+class SignUpResult {
+  const SignUpResult({required this.requiresEmailVerification});
+
+  final bool requiresEmailVerification;
+}
+
 /// Authentication contract decoupling UI and routing from Supabase SDK details.
 abstract class AuthGateway {
   AuthUser? get currentUser;
   Stream<AuthUser?> get onAuthStateChange;
   Future<void> signIn({required String email, required String password});
+  Future<SignUpResult> signUp({
+    required String name,
+    required String email,
+    required String password,
+  });
+  Future<void> resendVerificationEmail({required String email});
   Future<void> signOut();
 }
 

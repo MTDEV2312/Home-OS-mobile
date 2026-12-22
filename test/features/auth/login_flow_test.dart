@@ -91,6 +91,18 @@ class FakeAuthGateway implements AuthGateway {
   }
 
   @override
+  Future<SignUpResult> signUp({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> resendVerificationEmail({required String email}) async {}
+
+  @override
   Future<void> signOut() async {
     signOutCalls += 1;
     _currentUser = null;

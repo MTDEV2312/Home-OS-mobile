@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
+import 'package:home_os_mobile/features/auth/auth_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Sign-in screen matching HomeOS editorial styling.
@@ -63,7 +65,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
 
     return Scaffold(
       body: SafeArea(
@@ -77,25 +78,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: colors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'HomeOS',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
+                    const AuthBrandHeader(),
                     const SizedBox(height: 24),
                     Text(
                       'Iniciar sesión',
@@ -105,23 +88,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
                     if (_errorMessage != null) ...[
-                      Container(
+                      AuthErrorBanner(
                         key: const Key('login_error_banner'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.errorContainer,
-                          border: Border.all(color: colors.error),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          _errorMessage!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.error,
-                          ),
-                        ),
+                        message: _errorMessage!,
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -187,6 +156,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Text('Iniciar sesión'),
+                    ),
+                    const SizedBox(height: 16),
+                    TextButton(
+                      key: const Key('login_go_to_signup_button'),
+                      onPressed: _loading ? null : () => context.go('/signup'),
+                      child: const Text('¿No tienes cuenta? Crear cuenta'),
                     ),
                   ],
                 ),

@@ -27,6 +27,42 @@ class SupabaseAuthGateway implements AuthGateway {
   }
 
   @override
+  Future<SignUpResult> signUp({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    final resolvedName =
+        name.trim().isNotEmpty ? name.trim() : email.split('@').first;
+    try {
+      final response = await _auth.signUp(
+        email: email,
+        password: password,
+        data: {'name': resolvedName},
+      );
+      return SignUpResult(requiresEmailVerification: response.session == null);
+    } on sb.AuthException catch (error) {
+      throw AuthFailure(
+        _mapErrorMessage(error.message, fallback: 'No se pudo crear la cuenta.'),
+      );
+    }
+  }
+
+  @override
+  Future<void> resendVerificationEmail({required String email}) async {
+    try {
+      await _auth.resend(type: sb.OtpType.signup, email: email);
+    } on sb.AuthException catch (error) {
+      throw AuthFailure(
+        _mapErrorMessage(
+          error.message,
+          fallback: 'No se pudo reenviar el enlace de verificación.',
+        ),
+      );
+    }
+  }
+
+  @override
   Future<void> signOut() => _auth.signOut();
 
   static AuthUser? _mapUser(sb.User? user) {
@@ -38,15 +74,27 @@ class SupabaseAuthGateway implements AuthGateway {
     );
   }
 
-  static String _mapErrorMessage(String message) {
+  static String _mapErrorMessage(
+    String message, {
+    String fallback = 'Error al iniciar sesión. Verificá tus credenciales.',
+  }) {
+    final lower = message.toLowerCase();
     if (message.contains('Invalid login credentials')) {
       return 'Email o contraseña incorrectos.';
     }
     if (message.contains('Email not confirmed')) {
       return 'Confirmá tu correo antes de iniciar sesión.';
     }
-    return message.isNotEmpty
-        ? message
-        : 'Error al iniciar sesión. Verificá tus credenciales.';
+    if (lower.contains('user already registered') ||
+        lower.contains('already exists')) {
+      return 'Ya existe una cuenta registrada con ese correo.';
+    }
+    if (lower.contains('password should be at least')) {
+      return 'La contraseña debe tener al menos 6 caracteres.';
+    }
+    if (lower.contains('rate limit') || lower.contains('too many requests')) {
+      return 'Demasiados intentos. Espera unos minutos e intenta de nuevo.';
+    }
+    return message.isNotEmpty ? message : fallback;
   }
 }

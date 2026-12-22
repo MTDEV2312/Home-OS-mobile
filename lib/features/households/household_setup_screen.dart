@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/features/auth/auth_widgets.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,25 +89,7 @@ class _HouseholdSetupScreenState extends ConsumerState<HouseholdSetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: colors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'HomeOS',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
+                    const AuthBrandHeader(),
                     const SizedBox(height: 24),
                     Text(
                       'Tu hogar',
@@ -123,23 +106,9 @@ class _HouseholdSetupScreenState extends ConsumerState<HouseholdSetupScreen> {
                     ),
                     const SizedBox(height: 24),
                     if (_errorMessage != null) ...[
-                      Container(
+                      AuthErrorBanner(
                         key: const Key('household_setup_error'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.errorContainer,
-                          border: Border.all(color: colors.error),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          _errorMessage!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.error,
-                          ),
-                        ),
+                        message: _errorMessage!,
                       ),
                       const SizedBox(height: 16),
                     ],
