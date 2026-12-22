@@ -1662,4 +1662,117 @@ void main() {
       'srv-log-1',
     ]);
   });
+
+  test('persists and isolates cached household documents sorted newest first in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    final oldCreatedAt = DateTime.utc(2026, 12, 10, 8, 0);
+    final newCreatedAt = DateTime.utc(2026, 12, 18, 14, 30);
+    final newestCreatedAt = DateTime.utc(2026, 12, 20, 9, 0);
+
+    await db.replaceDocumentsForHousehold('hh-1', [
+      CachedDocumentsCompanion.insert(
+        id: 'doc-old',
+        householdId: 'hh-1',
+        title: 'Factura Luz',
+        category: 'RECEIPT',
+        fileUrl: 'https://cdn.example/hh-1/luz.pdf',
+        fileKey: 'hh-1/luz.pdf',
+        relatedType: const Value('EXPENSE'),
+        relatedId: const Value('exp-1'),
+        createdBy: const Value('user-1'),
+        createdAt: Value(oldCreatedAt),
+        updatedAt: Value(oldCreatedAt),
+      ),
+      CachedDocumentsCompanion.insert(
+        id: 'doc-new',
+        householdId: 'hh-1',
+        title: 'Contrato Alquiler',
+        category: 'CONTRACT',
+        fileUrl: 'https://cdn.example/hh-1/contrato.pdf',
+        fileKey: 'hh-1/contrato.pdf',
+        createdBy: const Value('user-1'),
+        createdAt: Value(newCreatedAt),
+        updatedAt: Value(newCreatedAt),
+      ),
+    ]);
+
+    await db.replaceDocumentsForHousehold('hh-2', [
+      CachedDocumentsCompanion.insert(
+        id: 'doc-hh2',
+        householdId: 'hh-2',
+        title: 'DNI Otro Hogar',
+        category: 'IDENTITY',
+        fileUrl: 'https://cdn.example/hh-2/dni.jpg',
+        fileKey: 'hh-2/dni.jpg',
+        createdAt: Value(DateTime.utc(2026, 12, 19, 10, 0)),
+      ),
+    ]);
+
+    final hh1Docs = await db.getDocumentsForHousehold('hh-1');
+    expect(hh1Docs.map((d) => d.id), ['doc-new', 'doc-old']);
+    final oldDoc = hh1Docs.last;
+    expect(oldDoc.category, 'RECEIPT');
+    expect(oldDoc.fileKey, 'hh-1/luz.pdf');
+    expect(oldDoc.relatedType, 'EXPENSE');
+    expect(oldDoc.relatedId, 'exp-1');
+    expect(oldDoc.createdBy, 'user-1');
+
+    expect((await db.getDocumentsForHousehold('hh-2')).map((d) => d.id), [
+      'doc-hh2',
+    ]);
+
+    await db.upsertDocument(
+      CachedDocumentsCompanion.insert(
+        id: 'doc-newest',
+        householdId: 'hh-1',
+        title: 'Garantía Heladera',
+        category: 'WARRANTY',
+        fileUrl: 'https://cdn.example/hh-1/garantia.pdf',
+        fileKey: 'hh-1/garantia.pdf',
+        createdAt: Value(newestCreatedAt),
+      ),
+    );
+    await db.upsertDocument(
+      CachedDocumentsCompanion.insert(
+        id: 'doc-old',
+        householdId: 'hh-1',
+        title: 'Factura Luz Actualizada',
+        category: 'RECEIPT',
+        fileUrl: 'https://cdn.example/hh-1/luz.pdf',
+        fileKey: 'hh-1/luz.pdf',
+        relatedType: const Value('EXPENSE'),
+        relatedId: const Value('exp-1'),
+        createdBy: const Value('user-1'),
+        createdAt: Value(oldCreatedAt),
+        updatedAt: Value(newestCreatedAt),
+      ),
+    );
+
+    final afterUpsert = await db.getDocumentsForHousehold('hh-1');
+    expect(afterUpsert.map((d) => d.id), ['doc-newest', 'doc-new', 'doc-old']);
+    expect(afterUpsert.last.title, 'Factura Luz Actualizada');
+    expect((await db.getDocumentsForHousehold('hh-2')).map((d) => d.id), [
+      'doc-hh2',
+    ]);
+
+    await db.replaceDocumentsForHousehold('hh-1', [
+      CachedDocumentsCompanion.insert(
+        id: 'doc-replaced',
+        householdId: 'hh-1',
+        title: 'Resumen Bancario',
+        category: 'OTHER',
+        fileUrl: 'https://cdn.example/hh-1/resumen.pdf',
+        fileKey: 'hh-1/resumen.pdf',
+      ),
+    ]);
+
+    expect((await db.getDocumentsForHousehold('hh-1')).map((d) => d.id), [
+      'doc-replaced',
+    ]);
+    expect((await db.getDocumentsForHousehold('hh-2')).map((d) => d.id), [
+      'doc-hh2',
+    ]);
+  });
 }

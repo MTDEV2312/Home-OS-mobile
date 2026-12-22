@@ -180,6 +180,24 @@ class CachedMaintenanceLogs extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Cached household documents scoped by `household_id`.
+class CachedDocuments extends Table {
+  TextColumn get id => text()();
+  TextColumn get householdId => text()();
+  TextColumn get title => text()();
+  TextColumn get category => text()();
+  TextColumn get fileUrl => text()();
+  TextColumn get fileKey => text()();
+  TextColumn get relatedType => text().nullable()();
+  TextColumn get relatedId => text().nullable()();
+  TextColumn get createdBy => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Generic FIFO offline mutation queue scoped by `household_id`.
 class PendingSyncOperations extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -205,6 +223,7 @@ class PendingSyncOperations extends Table {
     CachedInventoryItems,
     CachedAssets,
     CachedMaintenanceLogs,
+    CachedDocuments,
     PendingSyncOperations,
   ],
 )
@@ -216,7 +235,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -244,6 +263,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 6) {
         await m.createTable(cachedAssets);
         await m.createTable(cachedMaintenanceLogs);
+      }
+      if (from < 7) {
+        await m.createTable(cachedDocuments);
       }
     },
   );
@@ -944,5 +966,36 @@ class AppDatabase extends _$AppDatabase {
           (t) => t.householdId.equals(householdId) & t.id.equals(logId),
         ))
         .go();
+  }
+
+  /// Replaces all cached documents for [householdId].
+  Future<void> replaceDocumentsForHousehold(
+    String householdId,
+    List<CachedDocumentsCompanion> rows,
+  ) {
+    return transaction(() async {
+      await (delete(
+        cachedDocuments,
+      )..where((t) => t.householdId.equals(householdId))).go();
+      if (rows.isNotEmpty) {
+        await batch((batch) => batch.insertAll(cachedDocuments, rows));
+      }
+    });
+  }
+
+  /// Inserts or updates a single cached document.
+  Future<int> upsertDocument(CachedDocumentsCompanion document) {
+    return into(cachedDocuments).insertOnConflictUpdate(document);
+  }
+
+  /// Returns cached documents for [householdId], sorted newest first.
+  Future<List<CachedDocument>> getDocumentsForHousehold(String householdId) {
+    return (select(cachedDocuments)
+          ..where((t) => t.householdId.equals(householdId))
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.createdAt),
+            (t) => OrderingTerm.asc(t.title),
+          ]))
+        .get();
   }
 }
