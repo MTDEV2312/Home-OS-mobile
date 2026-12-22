@@ -1775,4 +1775,105 @@ void main() {
       'doc-hh2',
     ]);
   });
+
+  test('deletes cached document and cleans up queued sync operations isolated by household in SQLite', () async {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+
+    await db.replaceDocumentsForHousehold('hh-1', [
+      CachedDocumentsCompanion.insert(
+        id: 'doc-del',
+        householdId: 'hh-1',
+        title: 'Borrador',
+        category: 'OTHER',
+        fileUrl: 'https://cdn.example/hh-1/borrador.pdf',
+        fileKey: 'hh-1/borrador.pdf',
+      ),
+      CachedDocumentsCompanion.insert(
+        id: 'doc-keep',
+        householdId: 'hh-1',
+        title: 'Conservar',
+        category: 'CONTRACT',
+        fileUrl: 'https://cdn.example/hh-1/conservar.pdf',
+        fileKey: 'hh-1/conservar.pdf',
+      ),
+    ]);
+    await db.replaceDocumentsForHousehold('hh-2', [
+      CachedDocumentsCompanion.insert(
+        id: 'doc-hh2',
+        householdId: 'hh-2',
+        title: 'Otro hogar',
+        category: 'IDENTITY',
+        fileUrl: 'https://cdn.example/hh-2/otro.pdf',
+        fileKey: 'hh-2/otro.pdf',
+      ),
+    ]);
+
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'document',
+        entityId: 'doc-del',
+        operation: 'UPDATE',
+        payload: '{"title":"Editado"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-1',
+        entityType: 'document',
+        entityId: 'doc-keep',
+        operation: 'UPDATE',
+        payload: '{"title":"Mantener"}',
+      ),
+    );
+    await db.enqueueSyncOperation(
+      PendingSyncOperationsCompanion.insert(
+        householdId: 'hh-2',
+        entityType: 'document',
+        entityId: 'doc-del',
+        operation: 'UPDATE',
+        payload: '{"title":"Otro hogar"}',
+      ),
+    );
+
+    final wrongHousehold = await db.deleteDocument(
+      householdId: 'hh-1',
+      documentId: 'doc-hh2',
+    );
+    expect(wrongHousehold, 0);
+    expect((await db.getDocumentsForHousehold('hh-2')).map((d) => d.id), [
+      'doc-hh2',
+    ]);
+
+    final deleted = await db.deleteDocument(
+      householdId: 'hh-1',
+      documentId: 'doc-del',
+    );
+    expect(deleted, 1);
+    expect((await db.getDocumentsForHousehold('hh-1')).map((d) => d.id), [
+      'doc-keep',
+    ]);
+    expect((await db.getDocumentsForHousehold('hh-2')).map((d) => d.id), [
+      'doc-hh2',
+    ]);
+
+    await db.deletePendingSyncOperationsForEntity(
+      householdId: 'hh-1',
+      entityType: 'document',
+      entityId: 'doc-del',
+    );
+
+    final hh1Ops = await db.getPendingSyncOperations(
+      'hh-1',
+      entityType: 'document',
+    );
+    expect(hh1Ops.map((o) => o.entityId), ['doc-keep']);
+
+    final hh2Ops = await db.getPendingSyncOperations(
+      'hh-2',
+      entityType: 'document',
+    );
+    expect(hh2Ops.map((o) => o.entityId), ['doc-del']);
+  });
 }

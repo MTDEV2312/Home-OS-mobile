@@ -998,4 +998,15 @@ class AppDatabase extends _$AppDatabase {
           ]))
         .get();
   }
+
+  /// Deletes a single cached document scoped by [householdId].
+  Future<int> deleteDocument({
+    required String householdId,
+    required String documentId,
+  }) {
+    return (delete(cachedDocuments)..where(
+          (t) => t.householdId.equals(householdId) & t.id.equals(documentId),
+        ))
+        .go();
+  }
 }
