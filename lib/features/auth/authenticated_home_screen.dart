@@ -39,6 +39,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
             icon: const Icon(Icons.refresh),
           ),
           IconButton(
+            key: const Key('open_settings_button'),
+            tooltip: 'Configuración',
+            onPressed: () => context.go('/settings'),
+            icon: const Icon(Icons.settings_outlined),
+          ),
+          IconButton(
             key: const Key('logout_button'),
             tooltip: 'Cerrar sesión',
             onPressed: () => ref.read(authGatewayProvider).signOut(),

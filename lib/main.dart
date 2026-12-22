@@ -27,6 +27,10 @@ import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
 import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
 import 'package:home_os_mobile/features/reports/reports_screen.dart';
+import 'package:home_os_mobile/features/settings/settings_controller.dart';
+import 'package:home_os_mobile/features/settings/settings_gateway.dart';
+import 'package:home_os_mobile/features/settings/settings_screen.dart';
+import 'package:home_os_mobile/features/settings/supabase_settings_gateway.dart';
 import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:home_os_mobile/features/shopping/shopping_screen.dart';
 import 'package:home_os_mobile/features/shopping/supabase_shopping_gateway.dart';
@@ -58,6 +62,12 @@ Future<void> main() async {
         ),
         activeHouseholdStoreProvider.overrideWithValue(
           SharedPreferencesActiveHouseholdStore(prefs),
+        ),
+        settingsPreferencesStoreProvider.overrideWithValue(
+          SharedPreferencesSettingsStore(prefs),
+        ),
+        settingsGatewayProvider.overrideWithValue(
+          SupabaseSettingsGateway(Supabase.instance.client.auth),
         ),
         appDatabaseProvider.overrideWithValue(database),
         dashboardGatewayProvider.overrideWithValue(
@@ -174,6 +184,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ReportsScreen(),
       ),
       GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
         path: '/',
         builder: (context, state) => const AuthenticatedHomeScreen(),
       ),
@@ -198,11 +212,12 @@ class HomeOsApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
+    final themePreference = ref.watch(themePreferenceProvider);
     return MaterialApp.router(
       title: 'HomeOS',
       theme: lightTheme ?? AppTheme.light,
       darkTheme: darkTheme ?? AppTheme.dark,
-      themeMode: ThemeMode.system,
+      themeMode: themePreference.themeMode,
       routerConfig: router,
     );
   }
