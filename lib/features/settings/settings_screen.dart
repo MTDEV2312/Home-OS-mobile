@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/user_avatar.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
 import 'package:material_ui/material_ui.dart';
@@ -206,17 +207,6 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
     super.dispose();
   }
 
-  String _initials(String source) {
-    final parts = source
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .take(2)
-        .toList();
-    if (parts.isEmpty) return 'U';
-    return parts.map((p) => p[0].toUpperCase()).join();
-  }
-
   Future<void> _pickAndUploadAvatar() async {
     final messenger = ScaffoldMessenger.of(context);
     PickedAvatarFile? picked;
@@ -325,46 +315,22 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
     final displayLabel = widget.displayName.trim().isNotEmpty
         ? widget.displayName.trim()
         : (widget.email.isNotEmpty ? widget.email.split('@').first : 'Usuario');
-    final initialsAvatar = CircleAvatar(
-      key: const Key('settings_avatar_initials'),
-      radius: 24,
-      backgroundColor: colors.primary,
-      foregroundColor: colors.onPrimary,
-      child: Text(
-        _initials(displayLabel),
-        style: theme.textTheme.titleMedium?.copyWith(
-          color: colors.onPrimary,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
     final previewBytes = widget.avatarPreviewBytes;
     final avatarUrl = widget.avatarUrl;
     final hasAvatar =
-        previewBytes != null ||
-        (avatarUrl != null && avatarUrl.trim().isNotEmpty);
-    final avatarWidget = previewBytes != null
-        ? ClipOval(
-            child: Image.memory(
-              previewBytes,
-              key: const Key('settings_avatar_image'),
-              width: 48,
-              height: 48,
-              fit: BoxFit.cover,
-            ),
-          )
-        : (avatarUrl != null && avatarUrl.trim().isNotEmpty
-              ? ClipOval(
-                  child: Image.network(
-                    avatarUrl,
-                    key: const Key('settings_avatar_network_image'),
-                    width: 48,
-                    height: 48,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => initialsAvatar,
-                  ),
-                )
-              : initialsAvatar);
+        previewBytes != null || normalizeAvatarUrl(avatarUrl) != null;
+    final avatarWidget = UserAvatar(
+      name: widget.displayName,
+      email: widget.email,
+      avatarUrl: avatarUrl,
+      previewBytes: previewBytes,
+      radius: 24,
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
+      imageKey: const Key('settings_avatar_image'),
+      networkImageKey: const Key('settings_avatar_network_image'),
+      initialsKey: const Key('settings_avatar_initials'),
+    );
 
     return _SettingsSectionCard(
       title: 'Perfil',

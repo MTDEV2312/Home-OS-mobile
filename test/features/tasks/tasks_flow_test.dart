@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1647,4 +1648,241 @@ void main() {
       expect(await db.getTasksForHousehold('hh-1'), isEmpty);
     },
   );
+
+  testWidgets(
+    'shows assignee avatar next to assignee name in task list items with initials fallback',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+      final pngBytes = <int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ];
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'mem-1',
+              userId: 'user-1',
+              role: HouseholdRole.owner,
+              name: 'Ana Terán',
+              email: 'ana@test.invalid',
+            ),
+            HouseholdMemberDetails(
+              memberId: 'mem-2',
+              userId: 'user-2',
+              role: HouseholdRole.member,
+              name: 'Luis Gómez',
+              email: 'luis@test.invalid',
+              avatarUrl: 'https://cdn.example.invalid/luis.png',
+            ),
+          ],
+        },
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 't-1',
+              householdId: 'hh-1',
+              title: 'Pagar luz',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+              assignedTo: 'user-2',
+            ),
+            HouseholdTask(
+              id: 't-2',
+              householdId: 'hh-1',
+              title: 'Sacar basura',
+              priority: 'LOW',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+              assignedTo: 'user-1',
+            ),
+            HouseholdTask(
+              id: 't-3',
+              householdId: 'hh-1',
+              title: 'Revisar correo',
+              priority: 'MEDIUM',
+              status: 'PENDING',
+              dueDate: '2026-12-17',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await HttpOverrides.runWithHttpOverrides(
+        () async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+                authGatewayProvider.overrideWithValue(authGateway),
+                householdGatewayProvider.overrideWithValue(householdGateway),
+                activeHouseholdStoreProvider.overrideWithValue(
+                  InMemoryActiveHouseholdStore('hh-1'),
+                ),
+                appDatabaseProvider.overrideWithValue(db),
+                dashboardGatewayProvider.overrideWithValue(
+                  FakeDashboardGateway(taskGateway: taskGateway),
+                ),
+                taskGatewayProvider.overrideWithValue(taskGateway),
+              ],
+              child: const HomeOsApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('open_tasks_button')));
+          await tester.pumpAndSettle();
+
+          final luisImg = tester.widget<Image>(
+            find.byKey(const Key('task_assignee_avatar_network_t-1')),
+          );
+          expect(
+            (luisImg.image as NetworkImage).url,
+            'https://cdn.example.invalid/luis.png',
+          );
+          expect(
+            find.byKey(const Key('task_assignee_avatar_initials_t-1')),
+            findsNothing,
+          );
+          expect(find.text('Luis Gómez'), findsOneWidget);
+
+          expect(
+            find.byKey(const Key('task_assignee_avatar_initials_t-2')),
+            findsOneWidget,
+          );
+          expect(find.text('AT'), findsOneWidget);
+          expect(find.text('Ana Terán'), findsOneWidget);
+
+          expect(
+            find.byKey(const Key('task_assignee_avatar_memory_t-3')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('task_assignee_avatar_network_t-3')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('task_assignee_avatar_initials_t-3')),
+            findsNothing,
+          );
+        },
+        _TasksFakeHttpOverrides(pngBytes),
+      );
+    },
+  );
+}
+
+class _TasksFakeHttpOverrides extends HttpOverrides {
+  _TasksFakeHttpOverrides(this.bytes);
+
+  final List<int> bytes;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      _TasksFakeHttpClient(bytes);
+}
+
+class _TasksFakeHttpClient implements HttpClient {
+  _TasksFakeHttpClient(this.bytes);
+
+  final List<int> bytes;
+
+  @override
+  bool autoUncompress = true;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async {
+    final isBroken = url.path.endsWith('/broken.png');
+    return _TasksFakeHttpClientRequest(
+      statusCode: isBroken ? 404 : 200,
+      bytes: isBroken ? const [] : bytes,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _TasksFakeHttpClientRequest implements HttpClientRequest {
+  _TasksFakeHttpClientRequest({required this.statusCode, required this.bytes});
+
+  final int statusCode;
+  final List<int> bytes;
+
+  @override
+  final HttpHeaders headers = _TasksFakeHttpHeaders();
+
+  @override
+  Future<HttpClientResponse> close() async =>
+      _TasksFakeHttpClientResponse(statusCode: statusCode, bytes: bytes);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _TasksFakeHttpHeaders implements HttpHeaders {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _TasksFakeHttpClientResponse extends Stream<List<int>>
+    implements HttpClientResponse {
+  _TasksFakeHttpClientResponse({required this.statusCode, required this.bytes});
+
+  @override
+  final int statusCode;
+  final List<int> bytes;
+
+  @override
+  int get contentLength => bytes.length;
+
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    return Stream<List<int>>.value(bytes).listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

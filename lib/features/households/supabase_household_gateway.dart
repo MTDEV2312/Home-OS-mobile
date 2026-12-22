@@ -236,6 +236,8 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
       return rows.map((raw) {
         final map = Map<String, dynamic>.from(raw as Map);
         final joinedAtRaw = map['joined_at'] as String?;
+        final rawAvatar = (map['avatar_url'] as String?)?.trim();
+        final resolvedAvatar = _resolveAvatarUrl(rawAvatar);
         return HouseholdMemberDetails(
           memberId: (map['member_id'] ?? '') as String,
           userId: (map['user_id'] ?? '') as String,
@@ -244,7 +246,7 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
           email: (map['email'] ?? '') as String,
           joinedAt:
               joinedAtRaw != null ? DateTime.tryParse(joinedAtRaw) : null,
-          avatarUrl: map['avatar_url'] as String?,
+          avatarUrl: resolvedAvatar,
         );
       }).toList();
     } on sb.PostgrestException catch (error) {
@@ -295,6 +297,20 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
             : 'Error al expulsar al miembro.',
       );
     }
+  }
+
+  String? _resolveAvatarUrl(String? rawAvatar) {
+    if (rawAvatar == null || rawAvatar.isEmpty) return null;
+    final lower = rawAvatar.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return rawAvatar;
+    }
+    if (rawAvatar.contains('..')) return null;
+    final normalizedPath = rawAvatar.startsWith('avatars/')
+        ? rawAvatar.substring('avatars/'.length)
+        : rawAvatar;
+    if (normalizedPath.isEmpty) return null;
+    return _client.storage.from('avatars').getPublicUrl(normalizedPath);
   }
 
   static Household _parseHousehold(Map<String, dynamic> map) {

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/members/members_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
 
 /// Holds and persists the active application theme preference.
@@ -51,6 +52,7 @@ class SettingsState {
     this.avatarUrl,
     this.avatarKey,
     this.avatarPreviewBytes,
+    this.avatarCleared = false,
     this.isLoading = false,
     this.isOffline = false,
   });
@@ -61,6 +63,7 @@ class SettingsState {
   final String? avatarUrl;
   final String? avatarKey;
   final Uint8List? avatarPreviewBytes;
+  final bool avatarCleared;
   final bool isLoading;
   final bool isOffline;
 
@@ -84,6 +87,11 @@ class SettingsState {
       avatarPreviewBytes: clearAvatar
           ? null
           : (avatarPreviewBytes ?? this.avatarPreviewBytes),
+      avatarCleared: clearAvatar
+          ? true
+          : ((avatarUrl != null || avatarPreviewBytes != null)
+                ? false
+                : avatarCleared),
       isLoading: isLoading ?? this.isLoading,
       isOffline: isOffline ?? this.isOffline,
     );
@@ -266,10 +274,16 @@ class SettingsController extends Notifier<SettingsState> {
       avatarPreviewBytes: file.bytes,
       isOffline: false,
     );
+    if (ref.read(membersControllerProvider.exists)) {
+      ref
+          .read(membersControllerProvider.notifier)
+          .updateMemberAvatar(userId, uploaded.avatarUrl);
+    }
   }
 
   /// Deletes the authenticated user's profile avatar online.
   Future<void> deleteAvatar() async {
+    final userId = ref.read(currentAuthUserProvider)?.id;
     final online = await ref.read(connectivityMonitorProvider).isOnline();
     if (!online) {
       state = state.copyWith(isOffline: true);
@@ -283,6 +297,13 @@ class SettingsController extends Notifier<SettingsState> {
     if (_disposed) return;
 
     state = state.copyWith(clearAvatar: true, isOffline: false);
+    if (userId != null &&
+        userId.isNotEmpty &&
+        ref.read(membersControllerProvider.exists)) {
+      ref
+          .read(membersControllerProvider.notifier)
+          .updateMemberAvatar(userId, null);
+    }
   }
 }
 

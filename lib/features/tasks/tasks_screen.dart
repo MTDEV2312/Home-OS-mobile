@@ -1,6 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/user_avatar.dart';
+import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_controller.dart';
+import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,9 +34,10 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(tasksControllerProvider);
     final membersState = ref.watch(membersControllerProvider);
-    final memberNamesById = <String, String>{
-      for (final m in membersState.members)
-        m.userId: m.name.trim().isNotEmpty ? m.name.trim() : m.email,
+    final currentUserId = ref.watch(currentAuthUserProvider)?.id;
+    final settingsState = ref.watch(settingsControllerProvider);
+    final membersById = <String, HouseholdMemberDetails>{
+      for (final m in membersState.members) m.userId: m,
     };
     final tasks = state.filteredTasks;
     final theme = Theme.of(context);
@@ -139,17 +144,35 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       itemBuilder: (context, index) {
                         final task = tasks[index];
                         final dateText = task.dateOnly;
-                        final assigneeName = task.assignedTo != null
-                            ? memberNamesById[task.assignedTo!]
+                        final assignee = task.assignedTo != null
+                            ? membersById[task.assignedTo!]
                             : null;
+                        final assigneeName = assignee != null
+                            ? (assignee.name.trim().isNotEmpty
+                                  ? assignee.name.trim()
+                                  : assignee.email)
+                            : null;
+                        final isCurrentAssignee =
+                            assignee != null &&
+                            assignee.userId == currentUserId;
+                        final assigneePreviewBytes = isCurrentAssignee
+                            ? settingsState.avatarPreviewBytes
+                            : null;
+                        final assigneeAvatarUrl = assignee == null
+                            ? null
+                            : (isCurrentAssignee
+                                  ? (settingsState.avatarCleared
+                                        ? null
+                                        : (settingsState.avatarUrl ??
+                                              assignee.avatarUrl))
+                                  : assignee.avatarUrl);
                         final recurrenceText = task.isRecurring
                             ? (task.recurrenceRule ?? 'Recurrente')
                             : null;
-                        final metaParts = [
-                          ?dateText,
-                          ?assigneeName,
-                          ?recurrenceText,
-                        ];
+                        final hasMeta =
+                            dateText != null ||
+                            assigneeName != null ||
+                            recurrenceText != null;
 
                         return Container(
                           padding: const EdgeInsets.all(14),
@@ -182,15 +205,65 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                                 : null,
                                           ),
                                     ),
-                                    if (metaParts.isNotEmpty) ...[
+                                    if (hasMeta) ...[
                                       const SizedBox(height: 4),
                                       Wrap(
                                         spacing: 8,
                                         runSpacing: 2,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
-                                          for (final part in metaParts)
+                                          if (dateText != null)
                                             Text(
-                                              part,
+                                              dateText,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color:
+                                                        colors.onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          if (assignee != null &&
+                                              assigneeName != null)
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                UserAvatar(
+                                                  name: assigneeName,
+                                                  email: assignee.email,
+                                                  avatarUrl: assigneeAvatarUrl,
+                                                  previewBytes:
+                                                      assigneePreviewBytes,
+                                                  radius: 9,
+                                                  backgroundColor:
+                                                      colors.primaryContainer,
+                                                  foregroundColor:
+                                                      colors.onPrimaryContainer,
+                                                  imageKey: Key(
+                                                    'task_assignee_avatar_memory_${task.id}',
+                                                  ),
+                                                  networkImageKey: Key(
+                                                    'task_assignee_avatar_network_${task.id}',
+                                                  ),
+                                                  initialsKey: Key(
+                                                    'task_assignee_avatar_initials_${task.id}',
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  assigneeName,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: colors
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          if (recurrenceText != null)
+                                            Text(
+                                              recurrenceText,
                                               style: theme.textTheme.bodySmall
                                                   ?.copyWith(
                                                     color:

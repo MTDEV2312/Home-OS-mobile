@@ -79,7 +79,11 @@ class HouseholdMemberDetails {
   final DateTime? joinedAt;
   final String? avatarUrl;
 
-  HouseholdMemberDetails copyWith({HouseholdRole? role}) {
+  HouseholdMemberDetails copyWith({
+    HouseholdRole? role,
+    String? avatarUrl,
+    bool clearAvatarUrl = false,
+  }) {
     return HouseholdMemberDetails(
       memberId: memberId,
       userId: userId,
@@ -87,7 +91,7 @@ class HouseholdMemberDetails {
       name: name,
       email: email,
       joinedAt: joinedAt,
-      avatarUrl: avatarUrl,
+      avatarUrl: clearAvatarUrl ? null : (avatarUrl ?? this.avatarUrl),
     );
   }
 }

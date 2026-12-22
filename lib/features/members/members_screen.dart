@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/user_avatar.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/invite_household_dialog.dart';
 import 'package:home_os_mobile/features/members/members_controller.dart';
+import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Screen listing members of the active household.
@@ -13,6 +15,7 @@ class MembersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(membersControllerProvider);
+    final settingsState = ref.watch(settingsControllerProvider);
     final activeHousehold = ref.watch(householdControllerProvider).activeHousehold;
     final currentUserId = ref.watch(currentAuthUserProvider)?.id;
     final theme = Theme.of(context);
@@ -75,9 +78,16 @@ class MembersScreen extends ConsumerWidget {
                           final displayName = member.name.trim().isNotEmpty
                               ? member.name.trim()
                               : member.email.split('@').first;
-                          final initial = displayName.isNotEmpty
-                              ? displayName[0].toUpperCase()
-                              : 'U';
+                          final isCurrentUser = member.userId == currentUserId;
+                          final effectivePreviewBytes = isCurrentUser
+                              ? settingsState.avatarPreviewBytes
+                              : null;
+                          final effectiveAvatarUrl = isCurrentUser
+                              ? (settingsState.avatarCleared
+                                    ? null
+                                    : (settingsState.avatarUrl ??
+                                          member.avatarUrl))
+                              : member.avatarUrl;
                           final canManageMember = canManage &&
                               member.role != HouseholdRole.owner &&
                               member.userId != currentUserId;
@@ -91,10 +101,22 @@ class MembersScreen extends ConsumerWidget {
                             ),
                             child: Row(
                               children: [
-                                CircleAvatar(
+                                UserAvatar(
+                                  name: displayName,
+                                  email: member.email,
+                                  avatarUrl: effectiveAvatarUrl,
+                                  previewBytes: effectivePreviewBytes,
                                   backgroundColor: colors.primaryContainer,
                                   foregroundColor: colors.onPrimaryContainer,
-                                  child: Text(initial),
+                                  imageKey: Key(
+                                    'member_avatar_memory_${member.userId}',
+                                  ),
+                                  networkImageKey: Key(
+                                    'member_avatar_network_${member.userId}',
+                                  ),
+                                  initialsKey: Key(
+                                    'member_avatar_initials_${member.userId}',
+                                  ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(

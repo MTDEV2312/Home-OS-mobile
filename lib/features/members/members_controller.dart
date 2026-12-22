@@ -102,6 +102,24 @@ class MembersController extends Notifier<MembersState> {
       isLoading: false,
     );
   }
+
+  /// Updates the cached avatar URL for a household member in memory.
+  void updateMemberAvatar(String userId, String? avatarUrl) {
+    state = MembersState(
+      members: [
+        for (final member in state.members)
+          if (member.userId == userId)
+            member.copyWith(
+              avatarUrl: avatarUrl,
+              clearAvatarUrl: avatarUrl == null,
+            )
+          else
+            member,
+      ],
+      isLoading: state.isLoading,
+      errorMessage: state.errorMessage,
+    );
+  }
 }
 
 final membersControllerProvider =
