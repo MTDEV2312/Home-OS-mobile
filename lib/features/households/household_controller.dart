@@ -182,6 +182,211 @@ class HouseholdController extends Notifier<HouseholdState> {
     );
   }
 
+  /// Renames the active household when the current user is owner or admin.
+  Future<void> renameActiveHousehold(String rawName) async {
+    final user = ref.read(currentAuthUserProvider);
+    final active = state.activeHousehold;
+    if (user == null || active == null) {
+      throw const HouseholdFailure('No hay un hogar activo seleccionado.');
+    }
+    if (active.role != HouseholdRole.owner &&
+        active.role != HouseholdRole.admin) {
+      throw const HouseholdFailure(
+        'No tienes permiso para renombrar este hogar.',
+      );
+    }
+
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) {
+      throw const HouseholdFailure('El nombre es requerido');
+    }
+    if (trimmed.length < 2) {
+      throw const HouseholdFailure('El nombre debe tener al menos 2 caracteres');
+    }
+    if (trimmed.length > 100) {
+      throw const HouseholdFailure(
+        'El nombre no puede exceder 100 caracteres',
+      );
+    }
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      throw const HouseholdFailure(
+        'Se requiere conexión a internet para renombrar el hogar.',
+      );
+    }
+
+    final updated = await ref
+        .read(householdGatewayProvider)
+        .renameHousehold(householdId: active.household.id, name: trimmed);
+    final updatedList = [
+      for (final item in state.households)
+        if (item.household.id == updated.id)
+          UserHousehold(household: updated, role: item.role)
+        else
+          item,
+    ];
+
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await _cacheHouseholds(db, user.id, updatedList);
+    }
+
+    state = HouseholdState(
+      households: updatedList,
+      activeHouseholdId: state.activeHouseholdId,
+      isLoading: false,
+    );
+  }
+
+  /// Regenerates the invite code for the active household (owner/admin only).
+  Future<String> regenerateActiveInviteCode() async {
+    final user = ref.read(currentAuthUserProvider);
+    final active = state.activeHousehold;
+    if (user == null || active == null) {
+      throw const HouseholdFailure('No hay un hogar activo seleccionado.');
+    }
+    if (active.role != HouseholdRole.owner &&
+        active.role != HouseholdRole.admin) {
+      throw const HouseholdFailure(
+        'No tienes permiso para regenerar el código.',
+      );
+    }
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      throw const HouseholdFailure(
+        'Se requiere conexión a internet para regenerar el código de invitación.',
+      );
+    }
+
+    final newCode = await ref
+        .read(householdGatewayProvider)
+        .regenerateInviteCode(active.household.id);
+    final updatedList = [
+      for (final item in state.households)
+        if (item.household.id == active.household.id)
+          UserHousehold(
+            household: Household(
+              id: item.household.id,
+              name: item.household.name,
+              inviteCode: newCode,
+              ownerId: item.household.ownerId,
+              createdAt: item.household.createdAt,
+            ),
+            role: item.role,
+          )
+        else
+          item,
+    ];
+
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await _cacheHouseholds(db, user.id, updatedList);
+    }
+
+    state = HouseholdState(
+      households: updatedList,
+      activeHouseholdId: state.activeHouseholdId,
+      isLoading: false,
+    );
+    return newCode;
+  }
+
+  /// Leaves the active household (non-owners only) and returns whether another household remains.
+  Future<bool> leaveActiveHousehold() async {
+    final user = ref.read(currentAuthUserProvider);
+    final active = state.activeHousehold;
+    if (user == null || active == null) {
+      throw const HouseholdFailure('No hay un hogar activo seleccionado.');
+    }
+    if (active.role == HouseholdRole.owner) {
+      throw const HouseholdFailure(
+        'El propietario no puede abandonar el hogar. Debes eliminar el hogar primero.',
+      );
+    }
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      throw const HouseholdFailure(
+        'Se requiere conexión a internet para abandonar el hogar.',
+      );
+    }
+
+    await ref
+        .read(householdGatewayProvider)
+        .leaveHousehold(householdId: active.household.id, userId: user.id);
+
+    final remaining = state.households
+        .where((h) => h.household.id != active.household.id)
+        .toList();
+    final nextActiveId =
+        remaining.isNotEmpty ? remaining.first.household.id : null;
+
+    await ref
+        .read(activeHouseholdStoreProvider)
+        .saveActiveHouseholdId(nextActiveId);
+
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await _cacheHouseholds(db, user.id, remaining);
+    }
+
+    state = HouseholdState(
+      households: remaining,
+      activeHouseholdId: nextActiveId,
+      isLoading: false,
+    );
+    return remaining.isNotEmpty;
+  }
+
+  /// Deletes the active household (owner only) and returns whether another household remains.
+  Future<bool> deleteActiveHousehold() async {
+    final user = ref.read(currentAuthUserProvider);
+    final active = state.activeHousehold;
+    if (user == null || active == null) {
+      throw const HouseholdFailure('No hay un hogar activo seleccionado.');
+    }
+    if (active.role != HouseholdRole.owner) {
+      throw const HouseholdFailure(
+        'Solo el propietario puede eliminar el hogar.',
+      );
+    }
+
+    final online = await ref.read(connectivityMonitorProvider).isOnline();
+    if (!online) {
+      throw const HouseholdFailure(
+        'Se requiere conexión a internet para eliminar el hogar.',
+      );
+    }
+
+    await ref
+        .read(householdGatewayProvider)
+        .deleteHousehold(active.household.id);
+
+    final remaining = state.households
+        .where((h) => h.household.id != active.household.id)
+        .toList();
+    final nextActiveId =
+        remaining.isNotEmpty ? remaining.first.household.id : null;
+
+    await ref
+        .read(activeHouseholdStoreProvider)
+        .saveActiveHouseholdId(nextActiveId);
+
+    final db = ref.read(appDatabaseProvider);
+    if (db != null) {
+      await _cacheHouseholds(db, user.id, remaining);
+    }
+
+    state = HouseholdState(
+      households: remaining,
+      activeHouseholdId: nextActiveId,
+      isLoading: false,
+    );
+    return remaining.isNotEmpty;
+  }
+
   /// Switches the active household and persists the new choice.
   Future<void> switchHousehold(String householdId) async {
     if (!state.households.any((item) => item.household.id == householdId)) {

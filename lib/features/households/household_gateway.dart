@@ -100,6 +100,16 @@ abstract class HouseholdGateway {
     required String userId,
   });
   Future<UserHousehold> joinHouseholdByInviteCode(String inviteCode);
+  Future<Household> renameHousehold({
+    required String householdId,
+    required String name,
+  });
+  Future<String> regenerateInviteCode(String householdId);
+  Future<void> leaveHousehold({
+    required String householdId,
+    required String userId,
+  });
+  Future<void> deleteHousehold(String householdId);
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(String householdId);
   Future<void> updateMemberRole({
     required String householdId,

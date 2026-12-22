@@ -29,6 +29,10 @@ class FakeHouseholdGateway implements HouseholdGateway {
   int updateRoleCalls = 0;
   int removeMemberCalls = 0;
   final List<String> joinCalls = [];
+  final List<({String householdId, String name})> renameCalls = [];
+  final List<String> regenerateCodeCalls = [];
+  final List<({String householdId, String userId})> leaveCalls = [];
+  final List<String> deleteCalls = [];
 
   @override
   Future<List<UserHousehold>> getUserHouseholds(String userId) async {
@@ -81,6 +85,78 @@ class FakeHouseholdGateway implements HouseholdGateway {
     );
     _households.add(joined);
     return joined;
+  }
+
+  @override
+  Future<Household> renameHousehold({
+    required String householdId,
+    required String name,
+  }) async {
+    renameCalls.add((householdId: householdId, name: name));
+    final index = _households.indexWhere((h) => h.household.id == householdId);
+    if (index == -1) {
+      throw const HouseholdFailure('Hogar no encontrado.');
+    }
+    final old = _households[index];
+    final updated = Household(
+      id: old.household.id,
+      name: name,
+      inviteCode: old.household.inviteCode,
+      ownerId: old.household.ownerId,
+      createdAt: old.household.createdAt,
+    );
+    _households[index] = UserHousehold(household: updated, role: old.role);
+    return updated;
+  }
+
+  @override
+  Future<String> regenerateInviteCode(String householdId) async {
+    regenerateCodeCalls.add(householdId);
+    final index = _households.indexWhere((h) => h.household.id == householdId);
+    if (index == -1) {
+      throw const HouseholdFailure('Hogar no encontrado.');
+    }
+    final newCode = 'NEWCODE${regenerateCodeCalls.length}';
+    final old = _households[index];
+    final updated = Household(
+      id: old.household.id,
+      name: old.household.name,
+      inviteCode: newCode,
+      ownerId: old.household.ownerId,
+      createdAt: old.household.createdAt,
+    );
+    _households[index] = UserHousehold(household: updated, role: old.role);
+    return newCode;
+  }
+
+  @override
+  Future<void> leaveHousehold({
+    required String householdId,
+    required String userId,
+  }) async {
+    leaveCalls.add((householdId: householdId, userId: userId));
+    final index = _households.indexWhere((h) => h.household.id == householdId);
+    if (index == -1) {
+      throw const HouseholdFailure('Hogar no encontrado.');
+    }
+    if (_households[index].role == HouseholdRole.owner) {
+      throw const HouseholdFailure(
+        'El propietario no puede abandonar el hogar. Debes eliminar el hogar primero.',
+      );
+    }
+    _households.removeAt(index);
+  }
+
+  @override
+  Future<void> deleteHousehold(String householdId) async {
+    deleteCalls.add(householdId);
+    final members = _membersByHousehold[householdId] ?? const [];
+    if (members.length > 1) {
+      throw const HouseholdFailure(
+        'No se puede eliminar el hogar porque aún tiene otros miembros. Debes expulsarlos primero.',
+      );
+    }
+    _households.removeWhere((h) => h.household.id == householdId);
   }
 
   @override

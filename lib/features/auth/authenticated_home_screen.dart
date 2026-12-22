@@ -165,6 +165,12 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                 label: const Text('Cambiar hogar'),
                               ),
                               OutlinedButton.icon(
+                                key: const Key('open_residence_button'),
+                                onPressed: () => context.go('/residence'),
+                                icon: const Icon(Icons.home_work_outlined),
+                                label: const Text('Mi residencia'),
+                              ),
+                              OutlinedButton.icon(
                                 key: const Key('open_members_button'),
                                 onPressed: () => context.go('/members'),
                                 icon: const Icon(Icons.group_outlined),

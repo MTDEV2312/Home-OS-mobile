@@ -128,6 +128,103 @@ class SupabaseHouseholdGateway implements HouseholdGateway {
   }
 
   @override
+  Future<Household> renameHousehold({
+    required String householdId,
+    required String name,
+  }) async {
+    try {
+      final row = await _client
+          .from('households')
+          .update({'name': name})
+          .eq('id', householdId)
+          .select()
+          .single();
+      return _parseHousehold(Map<String, dynamic>.from(row));
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'No se pudo actualizar el nombre del hogar.',
+      );
+    }
+  }
+
+  @override
+  Future<String> regenerateInviteCode(String householdId) async {
+    final newCode = _generateInviteCode();
+    try {
+      await _client
+          .from('households')
+          .update({'invite_code': newCode})
+          .eq('id', householdId);
+      return newCode;
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'No se pudo regenerar el código de invitación.',
+      );
+    }
+  }
+
+  @override
+  Future<void> leaveHousehold({
+    required String householdId,
+    required String userId,
+  }) async {
+    try {
+      final membership = await _client
+          .from('household_members')
+          .select('role')
+          .eq('household_id', householdId)
+          .eq('user_id', userId)
+          .single();
+      if ((membership['role'] as String?)?.toUpperCase() == 'OWNER') {
+        throw const HouseholdFailure(
+          'El propietario no puede abandonar el hogar. Debes eliminar el hogar primero.',
+        );
+      }
+      await _client
+          .from('household_members')
+          .delete()
+          .eq('household_id', householdId)
+          .eq('user_id', userId);
+    } on HouseholdFailure {
+      rethrow;
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'No se pudo abandonar el hogar.',
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteHousehold(String householdId) async {
+    try {
+      final members = await _client
+          .from('household_members')
+          .select('id')
+          .eq('household_id', householdId);
+      if (members.length > 1) {
+        throw const HouseholdFailure(
+          'No se puede eliminar el hogar porque aún tiene otros miembros. Debes expulsarlos primero.',
+        );
+      }
+      await _client.from('households').delete().eq('id', householdId);
+    } on HouseholdFailure {
+      rethrow;
+    } on sb.PostgrestException catch (error) {
+      throw HouseholdFailure(
+        error.message.isNotEmpty
+            ? error.message
+            : 'No se pudo eliminar el hogar.',
+      );
+    }
+  }
+
+  @override
   Future<List<HouseholdMemberDetails>> getHouseholdMembers(
     String householdId,
   ) async {

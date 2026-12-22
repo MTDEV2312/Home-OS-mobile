@@ -21,6 +21,7 @@ import 'package:home_os_mobile/features/expenses/supabase_expense_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/households/household_setup_screen.dart';
+import 'package:home_os_mobile/features/households/residence_screen.dart';
 import 'package:home_os_mobile/features/households/supabase_household_gateway.dart';
 import 'package:home_os_mobile/features/inventory/inventory_gateway.dart';
 import 'package:home_os_mobile/features/inventory/inventory_screen.dart';
@@ -183,6 +184,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           allowBack: state.uri.queryParameters['new'] == '1',
           initialJoinMode: state.uri.queryParameters['mode'] == 'join',
         ),
+      ),
+      GoRoute(
+        path: '/residence',
+        builder: (context, state) => const ResidenceScreen(),
       ),
       GoRoute(
         path: '/members',
