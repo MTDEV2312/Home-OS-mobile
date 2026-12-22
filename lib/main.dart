@@ -30,6 +30,7 @@ import 'package:home_os_mobile/features/maintenance/maintenance_gateway.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
 import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/notifications/notifications_store.dart';
 import 'package:home_os_mobile/features/reports/reports_screen.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
@@ -69,6 +70,9 @@ Future<void> main() async {
         ),
         settingsPreferencesStoreProvider.overrideWithValue(
           SharedPreferencesSettingsStore(prefs),
+        ),
+        notificationsStoreProvider.overrideWithValue(
+          SharedPreferencesNotificationsStore(prefs),
         ),
         settingsGatewayProvider.overrideWithValue(
           SupabaseSettingsGateway(Supabase.instance.client),

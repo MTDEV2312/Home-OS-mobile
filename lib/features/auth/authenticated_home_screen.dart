@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
+import 'package:home_os_mobile/features/notifications/notifications_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Home dashboard displaying active household summary, metrics, tasks, and expenses.
@@ -21,6 +23,7 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
     final user = ref.watch(authGatewayProvider).currentUser;
     final activeHousehold = householdState.activeHousehold;
     final dashboardState = ref.watch(dashboardControllerProvider);
+    final notificationsState = ref.watch(notificationsControllerProvider);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final displayName = user?.name?.trim();
@@ -31,6 +34,46 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('HomeOS'),
         actions: [
+          IconButton(
+            key: const Key('open_notifications_button'),
+            tooltip: 'Notificaciones',
+            onPressed: () => showNotificationsPanel(context),
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.notifications_outlined),
+                if (notificationsState.unreadCount > 0)
+                  Positioned(
+                    right: -4,
+                    top: -4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 16,
+                        minHeight: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.error,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${notificationsState.unreadCount}',
+                        key: const Key('notifications_unread_badge'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onError,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           IconButton(
             key: const Key('dashboard_refresh_button'),
             tooltip: 'Actualizar',
