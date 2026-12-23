@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/date_picker_field.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
@@ -1173,7 +1174,7 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _amountController;
   late final TextEditingController _descriptionController;
-  late final TextEditingController _dateController;
+  late String _date;
   late String _selectedCategoryValue;
   late String _selectedPayerId;
   bool _isSaving = false;
@@ -1193,14 +1194,9 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
     _descriptionController = TextEditingController(
       text: initial?.description ?? '',
     );
-    final d = widget.initialDate;
-    final defaultDate =
-        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    _dateController = TextEditingController(
-      text: initial != null && initial.date.isNotEmpty
-          ? initial.date.split('T').first
-          : defaultDate,
-    );
+    _date = initial != null && initial.date.isNotEmpty
+        ? initial.date.split('T').first
+        : formatIsoDate(widget.initialDate);
 
     if (widget.categories.isNotEmpty) {
       String? matchedId;
@@ -1241,7 +1237,6 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
   void dispose() {
     _amountController.dispose();
     _descriptionController.dispose();
-    _dateController.dispose();
     super.dispose();
   }
 
@@ -1265,7 +1260,7 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
       categoryName = _selectedCategoryValue;
     }
 
-    final rawDate = _dateController.text.trim();
+    final rawDate = _date.trim();
     final isoDate = rawDate.isNotEmpty
         ? '${rawDate}T12:00:00.000Z'
         : widget.initialDate.toUtc().toIso8601String();
@@ -1427,12 +1422,18 @@ class _ExpenseFormDialogState extends State<_ExpenseFormDialog> {
                 },
               ),
               const SizedBox(height: 12),
-              TextFormField(
+              DatePickerField(
                 key: const Key('expense_date_field'),
-                controller: _dateController,
-                decoration: const InputDecoration(
-                  labelText: 'Fecha (AAAA-MM-DD)',
-                ),
+                labelText: 'Fecha',
+                value: _date,
+                now: widget.initialDate,
+                enabled: !_isSaving,
+                allowClear: false,
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _date = value);
+                  }
+                },
               ),
               if (_errorMessage != null) ...[
                 const SizedBox(height: 12),

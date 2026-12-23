@@ -676,10 +676,7 @@ void main() {
       await tester.tap(find.text('Luis Pérez').last);
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('expense_date_field')),
-        '2026-12-20',
-      );
+      await _pickExpenseDate(tester, '20');
       await tester.tap(find.byKey(const Key('save_expense_button')));
       await tester.pumpAndSettle();
 
@@ -1126,10 +1123,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Salud').last);
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('expense_date_field')),
-        '2026-12-20',
-      );
+      await _pickExpenseDate(tester, '20');
       await tester.tap(find.byKey(const Key('save_expense_button')));
       await tester.pumpAndSettle();
 
@@ -1148,10 +1142,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Alimentación').last);
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('expense_date_field')),
-        '2026-12-19',
-      );
+      await _pickExpenseDate(tester, '19');
       await tester.tap(find.byKey(const Key('save_expense_button')));
       await tester.pumpAndSettle();
 
@@ -1418,10 +1409,7 @@ void main() {
       await tester.tap(find.text('Luis Pérez').last);
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('expense_date_field')),
-        '2026-12-19',
-      );
+      await _pickExpenseDate(tester, '19');
       await tester.tap(find.byKey(const Key('save_expense_button')));
       await tester.pumpAndSettle();
 
@@ -1964,10 +1952,7 @@ void main() {
         find.byKey(const Key('expense_description_field')),
         'Temporal',
       );
-      await tester.enterText(
-        find.byKey(const Key('expense_date_field')),
-        '2026-12-20',
-      );
+      await _pickExpenseDate(tester, '20');
       await tester.tap(find.byKey(const Key('save_expense_button')));
       await tester.pumpAndSettle();
       expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
@@ -2269,10 +2254,7 @@ void main() {
         find.byKey(const Key('expense_description_field')),
         'Café',
       );
-      await tester.enterText(
-        find.byKey(const Key('expense_date_field')),
-        '2026-12-20',
-      );
+      await _pickExpenseDate(tester, '20');
       await tester.tap(find.byKey(const Key('save_expense_button')));
       await tester.pumpAndSettle();
 
@@ -2825,4 +2807,351 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'registers expense with date chosen from Spanish calendar online and offline without allowing manual typing or clearing',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway(
+        categoriesByHousehold: const {
+          'hh-1': [
+            ExpenseCategoryModel(
+              id: 'cat-1',
+              householdId: 'hh-1',
+              name: 'Alimentación',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(expenseGateway: expenseGateway),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
+      await tester.pumpAndSettle();
+
+      // Online creation
+      await tester.tap(find.byKey(const Key('new_expense_button')));
+      await tester.pumpAndSettle();
+
+      final dateField = find.byKey(const Key('expense_date_field'));
+      expect(
+        find.descendant(of: dateField, matching: find.text('2026-12-20')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dateField, matching: find.byIcon(Icons.clear)),
+        findsNothing,
+      );
+
+      await tester.enterText(dateField, '99/99/9999');
+      await tester.pumpAndSettle();
+      expect(find.text('99/99/9999'), findsNothing);
+      expect(
+        find.descendant(of: dateField, matching: find.text('2026-12-20')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(dateField);
+      await tester.pumpAndSettle();
+      await tester.tap(dateField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('diciembre', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.text('Cancelar')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.byIcon(Icons.edit)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('14')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ACEPTAR'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: dateField, matching: find.text('2026-12-14')),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('expense_amount_field')),
+        '120',
+      );
+      await tester.enterText(
+        find.byKey(const Key('expense_description_field')),
+        'Verdulería',
+      );
+      await tester.tap(find.byKey(const Key('save_expense_button')));
+      await tester.pumpAndSettle();
+
+      expect(expenseGateway.createExpenseCalls, 1);
+      final remoteOnline = (await expenseGateway.getExpensesData('hh-1'))
+          .expenses
+          .firstWhere((e) => e.description == 'Verdulería');
+      expect(remoteOnline.date, '2026-12-14T12:00:00.000Z');
+      final cachedOnline = (await db.getExpensesForHousehold('hh-1'))
+          .firstWhere((e) => e.description == 'Verdulería');
+      expect(cachedOnline.date, '2026-12-14T12:00:00.000Z');
+
+      // Offline creation and reconnect sync
+      connectivity.setOnline(false);
+      await tester.tap(find.byKey(const Key('new_expense_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('expense_amount_field')),
+        '65',
+      );
+      await tester.enterText(
+        find.byKey(const Key('expense_description_field')),
+        'Panadería',
+      );
+      await _pickExpenseDate(tester, '18');
+      await tester.tap(find.byKey(const Key('save_expense_button')));
+      await tester.pumpAndSettle();
+
+      expect(expenseGateway.createExpenseCalls, 1);
+      expect(
+        find.text('1 cambio pendiente de sincronizar'),
+        findsOneWidget,
+      );
+      final cachedOffline = (await db.getExpensesForHousehold('hh-1'))
+          .firstWhere((e) => e.description == 'Panadería');
+      expect(cachedOffline.date, '2026-12-18T12:00:00.000Z');
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      final remoteOffline = (await expenseGateway.getExpensesData('hh-1'))
+          .expenses
+          .firstWhere((e) => e.description == 'Panadería');
+      expect(remoteOffline.date, '2026-12-18T12:00:00.000Z');
+    },
+  );
+
+  testWidgets(
+    'edits expense date from calendar preselected on existing expense date',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final expenseGateway = FakeExpenseGateway(
+        expensesByHousehold: const {
+          'hh-1': [
+            ExpenseModel(
+              id: 'exp-nov',
+              householdId: 'hh-1',
+              description: 'Seguro auto',
+              amount: 200,
+              date: '2026-11-10T12:00:00.000Z',
+              categoryName: 'Alimentación',
+              payerId: 'user-1',
+            ),
+          ],
+        },
+        categoriesByHousehold: const {
+          'hh-1': [
+            ExpenseCategoryModel(
+              id: 'cat-1',
+              householdId: 'hh-1',
+              name: 'Alimentación',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(expenseGateway: expenseGateway),
+            ),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('expenses_prev_month_button')));
+      await tester.pumpAndSettle();
+
+      final editButton = find.byKey(const Key('expense_edit_exp-nov'));
+      await tester.ensureVisible(editButton);
+      await tester.pumpAndSettle();
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+
+      final dateField = find.byKey(const Key('expense_date_field'));
+      expect(
+        find.descendant(of: dateField, matching: find.text('2026-11-10')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dateField, matching: find.byIcon(Icons.clear)),
+        findsNothing,
+      );
+
+      await tester.ensureVisible(dateField);
+      await tester.pumpAndSettle();
+      await tester.tap(dateField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('noviembre', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('25')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: dateField, matching: find.text('2026-11-25')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('save_expense_button')));
+      await tester.pumpAndSettle();
+
+      expect(expenseGateway.updateExpenseCalls, 1);
+      final remoteUpdated = (await expenseGateway.getExpensesData('hh-1'))
+          .expenses
+          .firstWhere((e) => e.id == 'exp-nov');
+      expect(remoteUpdated.date, '2026-11-25T12:00:00.000Z');
+      final cachedUpdated = (await db.getExpensesForHousehold('hh-1'))
+          .firstWhere((e) => e.id == 'exp-nov');
+      expect(cachedUpdated.date, '2026-11-25T12:00:00.000Z');
+    },
+  );
+}
+
+Future<void> _pickExpenseDate(WidgetTester tester, String day) async {
+  final field = find.byKey(const Key('expense_date_field'));
+  await tester.ensureVisible(field);
+  await tester.pumpAndSettle();
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+  final calendarDialog = find.byType(DatePickerDialog);
+  await tester.tap(
+    find.descendant(of: calendarDialog, matching: find.text(day)),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('ACEPTAR'));
+  await tester.pumpAndSettle();
 }
