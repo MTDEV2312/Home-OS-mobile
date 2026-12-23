@@ -107,16 +107,19 @@ class StoredNotificationsData {
     this.items = const [],
     this.readIds = const {},
     this.dismissedIds = const {},
+    this.deliveredOsIds = const {},
   });
 
   final List<AppNotification> items;
   final Set<String> readIds;
   final Set<String> dismissedIds;
+  final Set<String> deliveredOsIds;
 
   Map<String, dynamic> toJson() => {
     'items': [for (final item in items) item.toJson()],
     'readIds': readIds.toList(),
     'dismissedIds': dismissedIds.toList(),
+    'deliveredOsIds': deliveredOsIds.toList(),
   };
 
   factory StoredNotificationsData.fromJson(Map<String, dynamic> json) {
@@ -148,10 +151,18 @@ class StoredNotificationsData {
           if (id is String && id.isNotEmpty) id,
     };
 
+    final rawDeliveredOs = json['deliveredOsIds'];
+    final deliveredOsIds = <String>{
+      if (rawDeliveredOs is List)
+        for (final id in rawDeliveredOs)
+          if (id is String && id.isNotEmpty) id,
+    };
+
     return StoredNotificationsData(
       items: items,
       readIds: readIds,
       dismissedIds: dismissedIds,
+      deliveredOsIds: deliveredOsIds,
     );
   }
 }
@@ -204,6 +215,7 @@ class InMemoryNotificationsStore implements NotificationsStore {
       items: List.of(data.items),
       readIds: Set.of(data.readIds),
       dismissedIds: Set.of(data.dismissedIds),
+      deliveredOsIds: Set.of(data.deliveredOsIds),
     );
   }
 }

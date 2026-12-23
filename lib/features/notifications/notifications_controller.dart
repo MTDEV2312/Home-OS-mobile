@@ -3,6 +3,7 @@ import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
@@ -40,6 +41,9 @@ class NotificationsController extends Notifier<NotificationsState> {
     final preferences = ref.watch(
       settingsControllerProvider.select((s) => s.notifications),
     );
+    final settingsLoading = ref.watch(
+      settingsControllerProvider.select((s) => s.isLoading),
+    );
     final now = ref.watch(clockProvider)();
 
     _disposed = false;
@@ -60,6 +64,7 @@ class NotificationsController extends Notifier<NotificationsState> {
         householdId: householdId,
         dashboardState: dashboardState,
         preferences: preferences,
+        settingsLoading: settingsLoading,
         now: now,
       ),
     );
@@ -72,13 +77,15 @@ class NotificationsController extends Notifier<NotificationsState> {
     final householdId = _householdId;
     if (householdId == null || _disposed) return;
 
+    final settingsState = ref.read(settingsControllerProvider);
     final token = ++_loadToken;
     await _load(
       token: token,
       userId: _userId,
       householdId: householdId,
       dashboardState: ref.read(dashboardControllerProvider),
-      preferences: ref.read(settingsControllerProvider).notifications,
+      preferences: settingsState.notifications,
+      settingsLoading: settingsState.isLoading,
       now: ref.read(clockProvider)(),
     );
   }
@@ -89,6 +96,7 @@ class NotificationsController extends Notifier<NotificationsState> {
     required String householdId,
     required DashboardState dashboardState,
     required NotificationPreferences preferences,
+    required bool settingsLoading,
     required DateTime now,
   }) async {
     final store = ref.read(notificationsStoreProvider);
@@ -134,6 +142,47 @@ class NotificationsController extends Notifier<NotificationsState> {
     }
 
     state = NotificationsState(items: merged, isLoading: false);
+
+    if (dashboardState.isLoading || settingsLoading) return;
+
+    final pendingOs = [
+      for (final item in merged)
+        if (!item.read && !stored.deliveredOsIds.contains(item.id)) item,
+    ];
+    if (pendingOs.isEmpty) return;
+
+    try {
+      final gateway = ref.read(localNotificationsGatewayProvider);
+      final permitted = await gateway.initialize();
+      if (_disposed || token != _loadToken || !permitted) return;
+
+      final nextDelivered = Set<String>.of(_stored.deliveredOsIds);
+      for (final item in pendingOs) {
+        await gateway.show(
+          OsNotificationRequest(
+            id: stableOsNotificationId('${householdId}_${item.id}'),
+            title: item.title,
+            body: item.description,
+            payload: NotificationTapPayload(
+              route: item.link ?? '/',
+              notificationId: item.id,
+            ),
+          ),
+        );
+        if (_disposed || token != _loadToken) return;
+        nextDelivered.add(item.id);
+      }
+
+      _stored = StoredNotificationsData(
+        items: _stored.items,
+        readIds: _stored.readIds,
+        dismissedIds: _stored.dismissedIds,
+        deliveredOsIds: nextDelivered,
+      );
+      await store.save(userId, householdId, _stored);
+    } catch (_) {
+      // OS notification errors must not break in-app notification state.
+    }
   }
 
   Future<List<MaintenanceAlertInput>> _loadMaintenanceAlerts(
@@ -182,6 +231,7 @@ class NotificationsController extends Notifier<NotificationsState> {
       items: updatedStoredItems,
       readIds: updatedReadIds,
       dismissedIds: _stored.dismissedIds,
+      deliveredOsIds: _stored.deliveredOsIds,
     );
 
     final updatedItems = [
@@ -211,6 +261,7 @@ class NotificationsController extends Notifier<NotificationsState> {
       items: updatedStoredItems,
       readIds: updatedReadIds,
       dismissedIds: _stored.dismissedIds,
+      deliveredOsIds: _stored.deliveredOsIds,
     );
 
     final updatedItems = [
@@ -238,6 +289,7 @@ class NotificationsController extends Notifier<NotificationsState> {
       items: updatedStoredItems,
       readIds: updatedReadIds,
       dismissedIds: updatedDismissedIds,
+      deliveredOsIds: _stored.deliveredOsIds,
     );
 
     final updatedItems = [
@@ -265,6 +317,7 @@ class NotificationsController extends Notifier<NotificationsState> {
       items: const [],
       readIds: const {},
       dismissedIds: updatedDismissedIds,
+      deliveredOsIds: _stored.deliveredOsIds,
     );
     state = const NotificationsState(items: [], isLoading: false);
 

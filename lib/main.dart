@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/core/config/env_config.dart';
@@ -31,6 +33,9 @@ import 'package:home_os_mobile/features/maintenance/maintenance_gateway.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
 import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/notifications/flutter_local_notifications_gateway.dart';
+import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
+import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_coordinator.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_gateway.dart';
@@ -77,6 +82,9 @@ Future<void> main() async {
         ),
         notificationsStoreProvider.overrideWithValue(
           SharedPreferencesNotificationsStore(prefs),
+        ),
+        localNotificationsGatewayProvider.overrideWithValue(
+          FlutterLocalNotificationsGateway(),
         ),
         settingsGatewayProvider.overrideWithValue(
           SupabaseSettingsGateway(Supabase.instance.client),
@@ -251,7 +259,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 
+  final localNotifications = ref.watch(localNotificationsGatewayProvider);
+  final tapSubscription = localNotifications.onNotificationTap.listen((payload) {
+    final isLoggedIn = ref.read(currentAuthUserProvider) != null;
+    if (!isLoggedIn) return;
+    final notificationId = payload.notificationId;
+    if (notificationId != null &&
+        ref.read(notificationsControllerProvider.exists)) {
+      unawaited(
+        ref
+            .read(notificationsControllerProvider.notifier)
+            .markAsRead(notificationId),
+      );
+    }
+    router.go(payload.route);
+  });
+
   ref.onDispose(() {
+    tapSubscription.cancel();
     router.dispose();
     refreshNotifier.dispose();
   });

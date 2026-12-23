@@ -8,9 +8,11 @@ import 'package:home_os_mobile/features/expenses/expenses_controller.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/inventory/inventory_controller.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_controller.dart';
+import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_gateway.dart';
 import 'package:home_os_mobile/features/reports/reports_controller.dart';
+import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/shopping/shopping_controller.dart';
 import 'package:home_os_mobile/features/tasks/tasks_controller.dart';
 
@@ -178,6 +180,24 @@ class HouseholdRealtimeCoordinator extends Notifier<String?> {
         token == _activationToken &&
         ref.read(notificationsControllerProvider.exists)) {
       await ref.read(notificationsControllerProvider.notifier).refresh();
+    }
+
+    if (_disposed || token != _activationToken) return;
+    final osRequest = buildRealtimeOsNotification(
+      householdId: householdId,
+      modules: modules,
+      preferences: ref.read(settingsControllerProvider).notifications,
+    );
+    if (osRequest != null) {
+      try {
+        final localGateway = ref.read(localNotificationsGatewayProvider);
+        final permitted = await localGateway.initialize();
+        if (!_disposed && token == _activationToken && permitted) {
+          await localGateway.show(osRequest);
+        }
+      } catch (_) {
+        // OS notification errors must not break realtime refreshes.
+      }
     }
   }
 }
