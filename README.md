@@ -124,7 +124,7 @@ The **Release APK** workflow (`.github/workflows/release-apk.yml`) runs in the *
 
 ### Triggers
 
-- **Push to `main`**: Detects the next bump from Conventional Commits since the last tag (`feat!` / `BREAKING CHANGE:` -> `major`, `feat:` -> `minor`, `fix:` / other -> `patch`). Commits starting with `chore(release):` or containing `[skip ci]` are skipped to prevent infinite CI loops.
+- **Push to `main`**: Triggers only when changes touch app or build-relevant files (`lib/`, `android/`, `assets/`, `pubspec.yaml`, `pubspec.lock`), ignoring unrelated docs, tooling, or test changes. In `auto` mode, commit inspection since the last tag is scoped to those same paths (`feat!` / `BREAKING CHANGE:` -> `major`, `feat:` -> `minor`, `fix:` / other -> `patch`). Commits starting with `chore(release):` or containing `[skip ci]` are skipped to prevent infinite CI loops.
 - **Manual run (`workflow_dispatch`)**: Go to **Actions -> Release APK -> Run workflow** and pick `auto`, `patch`, `minor`, or `major`.
 
 ### Required Secrets (`Production` Environment)

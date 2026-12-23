@@ -83,4 +83,87 @@ void main() {
       expect(readme, contains('Production'));
     },
   );
+
+  test(
+    'restricts automatic push trigger to Android app and build paths while keeping manual workflow_dispatch available',
+    () {
+      final workflow = File(
+        '.github/workflows/release-apk.yml',
+      ).readAsStringSync();
+
+      final pushStart = workflow.indexOf('push:');
+      final dispatchStart = workflow.indexOf('workflow_dispatch:');
+      expect(pushStart, greaterThan(-1));
+      expect(dispatchStart, greaterThan(pushStart));
+
+      final pushSection = workflow.substring(pushStart, dispatchStart);
+      expect(pushSection, contains('paths:'));
+      expect(pushSection, contains("'lib/**'"));
+      expect(pushSection, contains("'android/**'"));
+      expect(pushSection, contains("'assets/**'"));
+      expect(pushSection, contains("'pubspec.yaml'"));
+      expect(pushSection, contains("'pubspec.lock'"));
+
+      for (final ignoredPath in const [
+        'README.md',
+        'AGENTS.md',
+        '.agents',
+        'test/',
+        '.github/',
+        'tool/',
+      ]) {
+        expect(pushSection, isNot(contains(ignoredPath)));
+      }
+
+      final dispatchSection = workflow.substring(dispatchStart);
+      expect(dispatchSection, contains('- auto'));
+      expect(dispatchSection, contains('- patch'));
+      expect(dispatchSection, contains('- minor'));
+      expect(dispatchSection, contains('- major'));
+    },
+  );
+
+  test(
+    'scopes automatic commit collection since last tag to app and build paths so unrelated commits do not trigger or inflate releases',
+    () {
+      final workflow = File(
+        '.github/workflows/release-apk.yml',
+      ).readAsStringSync();
+
+      expect(
+        workflow,
+        contains(
+          'RELEASE_PATHS=(lib android assets pubspec.yaml pubspec.lock)',
+        ),
+      );
+      expect(
+        workflow,
+        contains(
+          r'git log "${LAST_TAG}..HEAD" --format="%B%n---COMMIT---" -- "${RELEASE_PATHS[@]}" > "$COMMITS_FILE"',
+        ),
+      );
+      expect(
+        workflow,
+        contains(
+          r'git log HEAD --format="%B%n---COMMIT---" -- "${RELEASE_PATHS[@]}" > "$COMMITS_FILE"',
+        ),
+      );
+
+      final readme = File('README.md').readAsStringSync();
+      final triggersStart = readme.indexOf('### Triggers');
+      final secretsStart = readme.indexOf('### Required Secrets');
+      expect(triggersStart, greaterThan(-1));
+      expect(secretsStart, greaterThan(triggersStart));
+      final triggersSection = readme.substring(triggersStart, secretsStart);
+      for (final path in const [
+        'lib/',
+        'android/',
+        'assets/',
+        'pubspec.yaml',
+        'pubspec.lock',
+      ]) {
+        expect(triggersSection, contains(path));
+      }
+    },
+  );
 }

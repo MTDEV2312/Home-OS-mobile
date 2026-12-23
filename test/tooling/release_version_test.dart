@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/release_version_logic.dart';
@@ -129,6 +131,77 @@ void main() {
         'environment:\r\n'
         '  sdk: ^3.14.0\r\n',
       );
+    },
+  );
+
+  test(
+    'skips release in auto mode when no app-relevant commits exist and still allows explicit manual bumps',
+    () {
+      final tempDir = Directory.systemTemp.createTempSync(
+        'release_version_cli_test_',
+      );
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+
+      final pubspecFile = File('${tempDir.path}/pubspec.yaml')
+        ..writeAsStringSync('name: home_os_mobile\nversion: 1.1.0+2\n');
+      final commitsFile = File('${tempDir.path}/commits.txt')
+        ..writeAsStringSync('');
+      final outAutoEmpty = File('${tempDir.path}/out_auto_empty.txt');
+      final outManualPatch = File('${tempDir.path}/out_manual_patch.txt');
+      final outAutoApp = File('${tempDir.path}/out_auto_app.txt');
+
+      ProcessResult runCli({
+        required String mode,
+        required File outputFile,
+      }) {
+        return Process.runSync(
+          'dart',
+          [
+            'tool/release_version.dart',
+            '--pubspec',
+            pubspecFile.path,
+            '--mode',
+            mode,
+            '--commits-file',
+            commitsFile.path,
+            '--write',
+            '--github-output',
+            outputFile.path,
+          ],
+          runInShell: Platform.isWindows,
+        );
+      }
+
+      // 1. Auto mode with empty filtered commits skips release
+      final autoEmptyResult = runCli(mode: 'auto', outputFile: outAutoEmpty);
+      expect(autoEmptyResult.exitCode, 0, reason: '${autoEmptyResult.stderr}');
+      final autoEmptyOutput = outAutoEmpty.readAsStringSync();
+      expect(autoEmptyOutput, contains('should_release=false'));
+      expect(autoEmptyOutput, contains('bump=none'));
+      expect(pubspecFile.readAsStringSync(), contains('version: 1.1.0+2'));
+
+      // 2. Manual explicit bump still releases even with empty filtered commits
+      final manualResult = runCli(mode: 'patch', outputFile: outManualPatch);
+      expect(manualResult.exitCode, 0, reason: '${manualResult.stderr}');
+      final manualOutput = outManualPatch.readAsStringSync();
+      expect(manualOutput, contains('should_release=true'));
+      expect(manualOutput, contains('bump=patch'));
+      expect(manualOutput, contains('version=1.1.1'));
+      expect(manualOutput, contains('build_number=3'));
+      expect(manualOutput, contains('tag=v1.1.1'));
+      expect(pubspecFile.readAsStringSync(), contains('version: 1.1.1+3'));
+
+      // 3. Auto mode with a filtered app commit releases
+      commitsFile.writeAsStringSync(
+        'fix(updates): handle offline state\n---COMMIT---\n',
+      );
+      final autoAppResult = runCli(mode: 'auto', outputFile: outAutoApp);
+      expect(autoAppResult.exitCode, 0, reason: '${autoAppResult.stderr}');
+      final autoAppOutput = outAutoApp.readAsStringSync();
+      expect(autoAppOutput, contains('should_release=true'));
+      expect(autoAppOutput, contains('bump=patch'));
+      expect(autoAppOutput, contains('tag=v1.1.2'));
+      expect(pubspecFile.readAsStringSync(), contains('version: 1.1.2+4'));
     },
   );
 }

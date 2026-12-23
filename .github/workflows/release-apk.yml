@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
   workflow_dispatch:
     inputs:
       bump:
@@ -67,12 +73,13 @@ jobs:
         env:
           BUMP_MODE: ${{ inputs.bump || 'auto' }}
         run: |
+          RELEASE_PATHS=(lib android assets pubspec.yaml pubspec.lock)
           COMMITS_FILE="$RUNNER_TEMP/release-commits.txt"
           LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
           if [ -n "$LAST_TAG" ]; then
-            git log "${LAST_TAG}..HEAD" --format="%B%n---COMMIT---" > "$COMMITS_FILE"
+            git log "${LAST_TAG}..HEAD" --format="%B%n---COMMIT---" -- "${RELEASE_PATHS[@]}" > "$COMMITS_FILE"
           else
-            git log HEAD --format="%B%n---COMMIT---" > "$COMMITS_FILE"
+            git log HEAD --format="%B%n---COMMIT---" -- "${RELEASE_PATHS[@]}" > "$COMMITS_FILE"
           fi
           dart run tool/release_version.dart \
             --mode "$BUMP_MODE" \
