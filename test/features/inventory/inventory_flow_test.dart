@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 class FakeDashboardGateway implements DashboardGateway {
   const FakeDashboardGateway();
@@ -346,8 +347,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       expect(find.byKey(const Key('inventory_screen')), findsOneWidget);
       expect(
@@ -386,12 +386,32 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('inventory_item_inv-3')),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(
         find.descendant(
           of: find.byKey(const Key('inventory_item_inv-3')),
           matching: find.text('Por vencer'),
         ),
         findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('inventory_item_inv-4')),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       expect(
         find.descendant(
@@ -400,6 +420,8 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+      await tester.pumpAndSettle();
 
       final cachedItems = await db.getInventoryItemsForHousehold('hh-1');
       final cachedCategories = await db.getInventoryCategoriesForHousehold(
@@ -450,8 +472,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       expect(find.byKey(const Key('inventory_item_inv-5')), findsOneWidget);
       expect(
@@ -540,8 +561,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       expect(
         find.descendant(
@@ -844,8 +864,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       expect(
         find.descendant(
@@ -1120,8 +1139,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       // Offline item 1: Detergente in 'Limpieza'
       await tester.tap(find.byKey(const Key('new_inventory_item_button')));
@@ -1404,8 +1422,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       expect(
         find.descendant(
@@ -1670,8 +1687,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       await tester.tap(find.byKey(const Key('inventory_send_shopping_inv-1')));
       await tester.pumpAndSettle();
@@ -1756,8 +1772,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       await tester.tap(find.byKey(const Key('inventory_send_shopping_inv-1')));
       await tester.pumpAndSettle();
@@ -1854,8 +1869,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       await tester.tap(find.byKey(const Key('inventory_send_shopping_inv-1')));
       await tester.pumpAndSettle();
@@ -2002,8 +2016,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       // 1. Edit synced item inv-1 offline (qty 1 -> 4, rename, category 'Otros')
       await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));
@@ -2363,8 +2376,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
 
       // 1. Edit inv-1 offline -> 'Aceite de oliva', qty 5, category 'Otros'
       await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));

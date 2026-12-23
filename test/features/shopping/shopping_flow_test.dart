@@ -297,7 +297,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('shopping_screen')), findsOneWidget);
@@ -358,7 +358,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       expect(find.text('Ibuprofeno'), findsOneWidget);
@@ -424,7 +424,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       expect(find.text('No hay listas de compras'), findsOneWidget);
@@ -549,7 +549,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('add_shopping_item_button')));
@@ -732,7 +732,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       expect(find.text('Supermercado (0/1)'), findsOneWidget);
@@ -922,7 +922,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('shopping_item_toggle_item-1')));
@@ -1103,7 +1103,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('rename_shopping_list_button')));
@@ -1283,7 +1283,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       expect(find.text('Super (1/2)'), findsOneWidget);
@@ -1451,7 +1451,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       // 1. Rename remote list offline.
@@ -1467,11 +1467,16 @@ void main() {
       expect(find.text('1 cambio pendiente de sincronizar'), findsOneWidget);
 
       // 2. Edit remote item offline.
-      await tester.tap(find.byKey(const Key('shopping_item_edit_item-1')));
+      final editItem1 = find.byKey(const Key('shopping_item_edit_item-1'));
+      await tester.ensureVisible(editItem1);
+      await tester.tap(editItem1);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('shopping_item_name_field')),
         'Leche entera',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_shopping_item_button')),
       );
       await tester.tap(find.byKey(const Key('save_shopping_item_button')));
       await tester.pumpAndSettle();
@@ -1479,15 +1484,25 @@ void main() {
       expect(find.text('2 cambios pendientes de sincronizar'), findsOneWidget);
 
       // 3. Delete remote item offline.
-      await tester.tap(find.byKey(const Key('shopping_item_delete_item-2')));
+      await tester.drag(find.byType(ListView), const Offset(0, -120));
+      await tester.pumpAndSettle();
+      final deleteItem2 = find.byKey(const Key('shopping_item_delete_item-2'));
+      await tester.ensureVisible(deleteItem2);
+      await tester.tap(deleteItem2);
       await tester.pumpAndSettle();
       expect(find.text('Pan'), findsNothing);
       expect(find.text('3 cambios pendientes de sincronizar'), findsOneWidget);
 
       // 4. Switch to second remote list and archive it offline.
-      await tester.tap(find.byKey(const Key('shopping_list_chip_list-2')));
+      final chipList2 = find.byKey(const Key('shopping_list_chip_list-2'));
+      await tester.ensureVisible(chipList2);
+      await tester.tap(chipList2);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('archive_shopping_list_button')));
+      final archiveListBtn = find.byKey(
+        const Key('archive_shopping_list_button'),
+      );
+      await tester.ensureVisible(archiveListBtn);
+      await tester.tap(archiveListBtn);
       await tester.pumpAndSettle();
       expect(find.text('Farmacia (0/0)'), findsNothing);
       expect(find.text('4 cambios pendientes de sincronizar'), findsOneWidget);
@@ -1537,6 +1552,13 @@ void main() {
       final localItemId = (await db.getShoppingItemsForHousehold('hh-1'))
           .firstWhere((i) => i.itemName == 'Descartar')
           .id;
+      await tester.drag(find.byType(ListView), const Offset(0, -140));
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(Key('shopping_item_delete_$localItemId'))),
+        alignment: 0.3,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(Key('shopping_item_delete_$localItemId')),
       );
@@ -1750,7 +1772,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
 
       // 1. Rename list-1 offline.
@@ -1764,23 +1786,38 @@ void main() {
       await tester.pumpAndSettle();
 
       // 2. Edit item-1 offline.
-      await tester.tap(find.byKey(const Key('shopping_item_edit_item-1')));
+      final editItem1 = find.byKey(const Key('shopping_item_edit_item-1'));
+      await tester.ensureVisible(editItem1);
+      await tester.tap(editItem1);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('shopping_item_name_field')),
         'Leche entera',
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('save_shopping_item_button')),
+      );
       await tester.tap(find.byKey(const Key('save_shopping_item_button')));
       await tester.pumpAndSettle();
 
       // 3. Delete item-2 offline.
-      await tester.tap(find.byKey(const Key('shopping_item_delete_item-2')));
+      await tester.drag(find.byType(ListView), const Offset(0, -120));
+      await tester.pumpAndSettle();
+      final deleteItem2 = find.byKey(const Key('shopping_item_delete_item-2'));
+      await tester.ensureVisible(deleteItem2);
+      await tester.tap(deleteItem2);
       await tester.pumpAndSettle();
 
       // 4. Archive list-2 offline.
-      await tester.tap(find.byKey(const Key('shopping_list_chip_list-2')));
+      final chipList2 = find.byKey(const Key('shopping_list_chip_list-2'));
+      await tester.ensureVisible(chipList2);
+      await tester.tap(chipList2);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('archive_shopping_list_button')));
+      final archiveListBtn = find.byKey(
+        const Key('archive_shopping_list_button'),
+      );
+      await tester.ensureVisible(archiveListBtn);
+      await tester.tap(archiveListBtn);
       await tester.pumpAndSettle();
 
       // 5. Delete list-3 offline.

@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 class FakeDashboardGateway implements DashboardGateway {
   const FakeDashboardGateway();
@@ -303,10 +304,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       expect(find.byKey(const Key('documents_screen')), findsOneWidget);
       expect(
@@ -518,10 +516,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       await tester.tap(find.byKey(const Key('new_document_button')));
       await tester.pumpAndSettle();
@@ -727,10 +722,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       final offlineBanner = find.byKey(const Key('documents_offline_banner'));
       expect(offlineBanner, findsOneWidget);
@@ -910,10 +902,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       // Image preview and export reusing preloaded bytes
       await tester.tap(find.byKey(const Key('document_preview_doc-img')));
@@ -1060,10 +1049,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       // Edit validation
       await tester.ensureVisible(find.byKey(const Key('document_edit_doc-1')));
@@ -1254,10 +1240,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       expect(find.byKey(const Key('documents_offline_banner')), findsOneWidget);
       expect(
@@ -1498,10 +1481,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
 
       // Offline edit doc-1
       await tester.ensureVisible(find.byKey(const Key('document_edit_doc-1')));

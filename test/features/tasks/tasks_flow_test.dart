@@ -247,7 +247,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('tasks_screen')), findsOneWidget);
@@ -340,7 +340,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('add_task_button')));
@@ -465,7 +465,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       expect(
@@ -505,7 +505,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('task_toggle_task-1')));
@@ -608,7 +608,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       expect(find.text('Lavar ropa'), findsOneWidget);
@@ -768,7 +768,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('add_task_button')));
@@ -914,7 +914,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('add_task_button')));
@@ -1094,7 +1094,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
       expect(find.text('Lavar ropa'), findsOneWidget);
 
@@ -1211,7 +1211,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('task_edit_task-1')));
@@ -1403,7 +1403,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('task_edit_task-1')));
@@ -1602,7 +1602,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
       expect(find.text('Lavar ropa'), findsOneWidget);
 
@@ -1641,7 +1641,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       expect(find.text('Pagar luz'), findsNothing);
@@ -1758,7 +1758,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('open_tasks_button')));
+          await tester.tap(find.byKey(const Key('nav_tab_tasks')));
           await tester.pumpAndSettle();
 
           final luisImg = tester.widget<Image>(
@@ -1895,7 +1895,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('open_tasks_button')));
+          await tester.tap(find.byKey(const Key('nav_tab_tasks')));
           await tester.pumpAndSettle();
 
           // Task with all fields populated
@@ -2073,7 +2073,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('task_open_detail_t-1')));

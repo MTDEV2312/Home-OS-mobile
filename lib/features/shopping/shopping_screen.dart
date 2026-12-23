@@ -284,7 +284,7 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                             )
                           : ListView.separated(
                               physics: const AlwaysScrollableScrollPhysics(),
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
                               itemCount: activeItems.length,
                               separatorBuilder: (_, _) =>
                                   const SizedBox(height: 10),

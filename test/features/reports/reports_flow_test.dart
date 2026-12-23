@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 class FakeDashboardGateway implements DashboardGateway {
   const FakeDashboardGateway();
@@ -292,10 +293,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_reports_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_reports_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_reports_button');
 
       expect(find.byKey(const Key('reports_screen')), findsOneWidget);
 
@@ -585,10 +583,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_reports_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_reports_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_reports_button');
 
       final avgCard = find.byKey(const Key('reports_kpi_avg_spend'));
       final tasksCard = find.byKey(const Key('reports_kpi_tasks'));
@@ -790,10 +785,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byKey(const Key('open_reports_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open_reports_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_reports_button');
 
       final offlineBanner = find.byKey(const Key('reports_offline_banner'));
       expect(offlineBanner, findsOneWidget);

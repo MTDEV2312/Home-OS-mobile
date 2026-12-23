@@ -36,4 +36,67 @@ void main() {
     expect(dark.colorScheme.error, const Color(0xFFB86E5A));
     expect(dark.colorScheme.errorContainer, const Color(0xFF252620));
   });
+
+  test(
+    'configures bottom navigation bar theme tokens consistently for both light and dark HomeOS palettes',
+    () {
+      final lightNav = AppTheme.light.navigationBarTheme;
+      expect(lightNav.height, 64);
+      expect(lightNav.elevation, 0);
+      expect(lightNav.backgroundColor, const Color(0xFFFFFFFF));
+      expect(lightNav.surfaceTintColor, Colors.transparent);
+      expect(lightNav.indicatorColor, const Color(0xFFECEADB));
+      expect(
+        lightNav.labelBehavior,
+        NavigationDestinationLabelBehavior.alwaysShow,
+      );
+      expect(
+        lightNav.iconTheme?.resolve({WidgetState.selected})?.color,
+        const Color(0xFF9D9652),
+      );
+      expect(
+        lightNav.iconTheme?.resolve({})?.color,
+        const Color(0xFF77766E),
+      );
+      expect(
+        lightNav.labelTextStyle?.resolve({WidgetState.selected})?.color,
+        const Color(0xFF181817),
+      );
+      expect(
+        lightNav.labelTextStyle?.resolve({WidgetState.selected})?.fontWeight,
+        FontWeight.w600,
+      );
+      expect(
+        lightNav.labelTextStyle?.resolve({})?.color,
+        const Color(0xFF77766E),
+      );
+
+      final darkNav = AppTheme.dark.navigationBarTheme;
+      expect(darkNav.height, 64);
+      expect(darkNav.elevation, 0);
+      expect(darkNav.backgroundColor, const Color(0xFF1D1E1A));
+      expect(darkNav.surfaceTintColor, Colors.transparent);
+      expect(darkNav.indicatorColor, const Color(0xFF2A2B1F));
+      expect(
+        darkNav.labelBehavior,
+        NavigationDestinationLabelBehavior.alwaysShow,
+      );
+      expect(
+        darkNav.iconTheme?.resolve({WidgetState.selected})?.color,
+        const Color(0xFFB1A75D),
+      );
+      expect(
+        darkNav.iconTheme?.resolve({})?.color,
+        const Color(0xFFA8A79F),
+      );
+      expect(
+        darkNav.labelTextStyle?.resolve({WidgetState.selected})?.color,
+        const Color(0xFFF1F0E9),
+      );
+      expect(
+        darkNav.labelTextStyle?.resolve({})?.color,
+        const Color(0xFFA8A79F),
+      );
+    },
+  );
 }

@@ -354,7 +354,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('expenses_screen')), findsOneWidget);
@@ -404,6 +404,14 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Supermercado'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Internet'),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(find.text('Internet'), findsOneWidget);
       expect(find.text('Luz'), findsNothing);
 
@@ -411,6 +419,13 @@ void main() {
       expect((await db.getBudgetsForHousehold('hh-1')).length, 1);
       expect((await db.getExpenseCategoriesForHousehold('hh-1')).length, 3);
 
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const Key('expenses_prev_month_button'))),
+        alignment: 0.2,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('expenses_prev_month_button')));
       await tester.pumpAndSettle();
 
@@ -509,7 +524,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       expect(find.text('Farmacia'), findsOneWidget);
@@ -631,7 +646,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('new_expense_button')));
@@ -820,7 +835,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('expenses_offline_banner')), findsOneWidget);
@@ -828,7 +843,6 @@ void main() {
         find.byKey(const Key('expenses_pending_sync_banner')),
         findsNothing,
       );
-      expect(find.text('Supermercado'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byKey(const Key('expenses_metric_budget')),
@@ -850,6 +864,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.scrollUntilVisible(
+        find.text('Supermercado'),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Supermercado'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, 400));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('new_expense_button')));
       await tester.pumpAndSettle();
@@ -1083,7 +1108,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       // 1. Register first offline expense.
@@ -1183,8 +1208,18 @@ void main() {
         'cat-1',
       );
 
+      await tester.scrollUntilVisible(
+        find.text('Café'),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(find.text('Farmacia'), findsOneWidget);
       expect(find.text('Café'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, 400));
+      await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byKey(const Key('expenses_metric_spent')),
@@ -1350,7 +1385,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       expect(
@@ -1562,7 +1597,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       expect(
@@ -1818,7 +1853,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       // 1. Edit remote expense offline.
@@ -1853,7 +1888,18 @@ void main() {
       );
 
       // 2. Delete remote expense offline.
-      await tester.drag(find.byType(ListView), const Offset(0, -240));
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('expense_delete_exp-2')),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const Key('expense_delete_exp-2'))),
+        alignment: 0.3,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('expense_delete_exp-2')));
       await tester.pumpAndSettle();
@@ -1861,7 +1907,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Internet'), findsNothing);
-      await tester.drag(find.byType(ListView), const Offset(0, 300));
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
       await tester.pumpAndSettle();
       expect(find.text('2 cambios pendientes de sincronizar'), findsOneWidget);
       expect(
@@ -2155,7 +2201,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       // 1. Edit remote exp-1 offline.
@@ -2336,6 +2382,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.scrollUntilVisible(
+        find.text('Super semanal'),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(find.text('Super semanal'), findsOneWidget);
       expect(find.text('Café y pan'), findsOneWidget);
 
@@ -2467,7 +2521,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       await tester.drag(find.byType(ListView), const Offset(0, -350));
@@ -2675,7 +2729,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
 
       final verticalScroll = find.descendant(

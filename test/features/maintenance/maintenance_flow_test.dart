@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 class FakeDashboardGateway implements DashboardGateway {
   const FakeDashboardGateway();
@@ -291,8 +292,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       expect(find.byKey(const Key('maintenance_screen')), findsOneWidget);
       expect(
@@ -378,8 +378,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       expect(
         find.descendant(
@@ -472,8 +471,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       expect(
         find.descendant(
@@ -792,8 +790,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       expect(
         find.descendant(
@@ -911,8 +908,13 @@ void main() {
       final tempLocalId =
           cachedAssets.firstWhere((a) => a.name == 'Temporal').id;
 
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(Key('maintenance_delete_$tempLocalId')),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('maintenance_delete_$tempLocalId')));
@@ -1115,8 +1117,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       // 1. Create 'Lavarropas' offline
       await tester.tap(find.byKey(const Key('new_asset_button')));
@@ -1341,8 +1342,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       expect(
         find.descendant(
@@ -1584,8 +1584,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       expect(
         find.descendant(
@@ -1796,8 +1795,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       // 1. Create local asset 'Lavarropas' offline, then register a local log on it
       await tester.tap(find.byKey(const Key('new_asset_button')));
@@ -2123,8 +2121,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
 
       // 1. Create local asset 'Lavarropas'
       await tester.tap(find.byKey(const Key('new_asset_button')));

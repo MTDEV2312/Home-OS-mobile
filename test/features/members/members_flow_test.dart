@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 final _sampleAvatarPngBytes = Uint8List.fromList([
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
@@ -200,8 +201,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_members_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
       expect(find.byKey(const Key('members_screen')), findsOneWidget);
       expect(find.text('Miembros'), findsOneWidget);
@@ -281,8 +281,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_members_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
       await tester.tap(find.byKey(const Key('invite_member_button')));
       await tester.pumpAndSettle();
@@ -367,8 +366,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_members_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
       expect(
         find.byKey(const Key('member_role_selector_user-2')),
@@ -454,8 +452,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_members_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
       expect(find.byKey(const Key('remove_member_user-2')), findsOneWidget);
       expect(find.byKey(const Key('remove_member_user-1')), findsNothing);
@@ -550,8 +547,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_members_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
       expect(find.text('Ana Terán'), findsOneWidget);
       expect(find.text('Sofía Admin'), findsOneWidget);
@@ -603,8 +599,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_members_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
       expect(
         find.byKey(const Key('member_role_selector_user-3')),
@@ -691,8 +686,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('open_members_button')));
-          await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
           // user-1: no avatar -> initials AT
           expect(
@@ -736,8 +730,7 @@ void main() {
 
           await tester.tap(find.byIcon(Icons.arrow_back));
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('open_members_button')));
-          await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
           expect(
             find.byKey(const Key('member_avatar_memory_user-1')),
@@ -763,8 +756,7 @@ void main() {
 
           await tester.tap(find.byIcon(Icons.arrow_back));
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('open_members_button')));
-          await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_members_button');
 
           expect(
             find.byKey(const Key('member_avatar_initials_user-1')),

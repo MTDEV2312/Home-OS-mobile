@@ -138,7 +138,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                             )
                           : ListView.separated(
                               physics: const AlwaysScrollableScrollPhysics(),
-                              padding: const EdgeInsets.all(20),
+                              padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
                               itemCount: tasks.length,
                               separatorBuilder: (_, _) =>
                                   const SizedBox(height: 10),

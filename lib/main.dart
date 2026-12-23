@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/core/config/env_config.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/core/theme/app_theme.dart';
+import 'package:home_os_mobile/core/widgets/app_navigation_shell.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/auth/authenticated_home_screen.dart';
 import 'package:home_os_mobile/features/auth/forgot_password_screen.dart';
@@ -195,46 +196,57 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           initialJoinMode: state.uri.queryParameters['mode'] == 'join',
         ),
       ),
-      GoRoute(
-        path: '/residence',
-        builder: (context, state) => const ResidenceScreen(),
-      ),
-      GoRoute(
-        path: '/members',
-        builder: (context, state) => const MembersScreen(),
-      ),
-      GoRoute(path: '/tasks', builder: (context, state) => const TasksScreen()),
-      GoRoute(
-        path: '/shopping',
-        builder: (context, state) => const ShoppingScreen(),
-      ),
-      GoRoute(
-        path: '/expenses',
-        builder: (context, state) => const ExpensesScreen(),
-      ),
-      GoRoute(
-        path: '/inventory',
-        builder: (context, state) => const InventoryScreen(),
-      ),
-      GoRoute(
-        path: '/maintenance',
-        builder: (context, state) => const MaintenanceScreen(),
-      ),
-      GoRoute(
-        path: '/documents',
-        builder: (context, state) => const DocumentsScreen(),
-      ),
-      GoRoute(
-        path: '/reports',
-        builder: (context, state) => const ReportsScreen(),
-      ),
-      GoRoute(
-        path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
-      ),
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const AuthenticatedHomeScreen(),
+      ShellRoute(
+        builder: (context, state, child) => AppNavigationShell(
+          location: state.matchedLocation,
+          child: child,
+        ),
+        routes: [
+          GoRoute(
+            path: '/residence',
+            builder: (context, state) => const ResidenceScreen(),
+          ),
+          GoRoute(
+            path: '/members',
+            builder: (context, state) => const MembersScreen(),
+          ),
+          GoRoute(
+            path: '/tasks',
+            builder: (context, state) => const TasksScreen(),
+          ),
+          GoRoute(
+            path: '/shopping',
+            builder: (context, state) => const ShoppingScreen(),
+          ),
+          GoRoute(
+            path: '/expenses',
+            builder: (context, state) => const ExpensesScreen(),
+          ),
+          GoRoute(
+            path: '/inventory',
+            builder: (context, state) => const InventoryScreen(),
+          ),
+          GoRoute(
+            path: '/maintenance',
+            builder: (context, state) => const MaintenanceScreen(),
+          ),
+          GoRoute(
+            path: '/documents',
+            builder: (context, state) => const DocumentsScreen(),
+          ),
+          GoRoute(
+            path: '/reports',
+            builder: (context, state) => const ReportsScreen(),
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const AuthenticatedHomeScreen(),
+          ),
+        ],
       ),
     ],
   );

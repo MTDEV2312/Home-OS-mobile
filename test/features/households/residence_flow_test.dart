@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 class FakeConnectivityMonitor implements ConnectivityMonitor {
   FakeConnectivityMonitor({this.online = true});
@@ -92,8 +93,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       expect(find.byKey(const Key('residence_screen')), findsOneWidget);
       expect(
@@ -209,8 +209,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       expect(
         find.byKey(const Key('residence_edit_name_button')),
@@ -285,8 +284,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       await tester.ensureVisible(
         find.byKey(const Key('residence_leave_button')),
@@ -367,8 +365,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       await tester.ensureVisible(
         find.byKey(const Key('residence_leave_button')),
@@ -421,8 +418,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       await tester.ensureVisible(
         find.byKey(const Key('residence_leave_button')),
@@ -490,8 +486,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
       expect(find.byKey(const Key('residence_delete_button')), findsNothing);
 
       // Part B: Owner with other members is blocked from deleting
@@ -551,8 +546,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       await tester.ensureVisible(
         find.byKey(const Key('residence_delete_button')),
@@ -633,8 +627,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       await tester.ensureVisible(
         find.byKey(const Key('residence_delete_button')),
@@ -702,8 +695,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       await tester.ensureVisible(
         find.byKey(const Key('residence_delete_button')),
@@ -791,8 +783,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       // Rename offline
       await tester.tap(find.byKey(const Key('residence_edit_name_button')));
@@ -895,8 +886,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('open_residence_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_residence_button');
 
       // Leave offline
       await tester.ensureVisible(

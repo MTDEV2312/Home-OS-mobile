@@ -20,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_auth_gateway.dart';
 import '../../helpers/fake_household_gateway.dart';
+import '../../helpers/navigation_helpers.dart';
 
 class FakeHouseholdRealtimeGateway implements HouseholdRealtimeGateway {
   final Map<String, StreamController<HouseholdRealtimeEvent>> _channels = {};
@@ -309,8 +310,8 @@ void main() {
       );
 
       // Tasks live update
-      await tester.ensureVisible(find.byKey(const Key('open_tasks_button')));
-      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.ensureVisible(find.byKey(const Key('nav_tab_tasks')));
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
       await tester.pumpAndSettle();
       expect(find.text('Cambiar filtro'), findsNothing);
 
@@ -330,8 +331,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Shopping live update
-      await tester.ensureVisible(find.byKey(const Key('open_shopping_button')));
-      await tester.tap(find.byKey(const Key('open_shopping_button')));
+      await tester.ensureVisible(find.byKey(const Key('nav_tab_shopping')));
+      await tester.tap(find.byKey(const Key('nav_tab_shopping')));
       await tester.pumpAndSettle();
       expect(find.text('Ferretería'), findsNothing);
 
@@ -361,8 +362,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Expenses live update
-      await tester.ensureVisible(find.byKey(const Key('open_expenses_button')));
-      await tester.tap(find.byKey(const Key('open_expenses_button')));
+      await tester.ensureVisible(find.byKey(const Key('nav_tab_expenses')));
+      await tester.tap(find.byKey(const Key('nav_tab_expenses')));
       await tester.pumpAndSettle();
       expect(find.text('Gas'), findsNothing);
 
@@ -385,11 +386,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Inventory live update
-      await tester.ensureVisible(
-        find.byKey(const Key('open_inventory_button')),
-      );
-      await tester.tap(find.byKey(const Key('open_inventory_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_inventory_button');
       expect(find.text('Detergente'), findsNothing);
 
       inventoryGateway.dataByHousehold['hh-1'] = const InventoryData(
@@ -412,11 +409,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Maintenance live update
-      await tester.ensureVisible(
-        find.byKey(const Key('open_maintenance_button')),
-      );
-      await tester.tap(find.byKey(const Key('open_maintenance_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_maintenance_button');
       expect(find.text('Bomba de agua'), findsNothing);
 
       maintenanceGateway.dataByHousehold['hh-1'] = const MaintenanceData(
@@ -443,11 +436,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Documents live update
-      await tester.ensureVisible(
-        find.byKey(const Key('open_documents_button')),
-      );
-      await tester.tap(find.byKey(const Key('open_documents_button')));
-      await tester.pumpAndSettle();
+      await openSecondaryModule(tester, 'open_documents_button');
       expect(find.text('Póliza hogar'), findsNothing);
 
       documentGateway.docsByHousehold['hh-1'] = const [

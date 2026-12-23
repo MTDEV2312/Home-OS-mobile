@@ -178,27 +178,35 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Text(
-                            activeHousehold.household.name,
-                            key: const Key('active_household_name'),
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            activeHousehold.role.label,
-                            key: const Key('active_household_role'),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.primary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      activeHousehold.household.name,
+                                      key: const Key('active_household_name'),
+                                      style: theme.textTheme.titleLarge
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      activeHousehold.role.label,
+                                      key: const Key('active_household_role'),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: colors.primary,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
                               OutlinedButton.icon(
                                 key: const Key('household_switcher_button'),
                                 onPressed: () => _showHouseholdSwitcher(
@@ -206,62 +214,8 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                                   ref,
                                   householdState,
                                 ),
-                                icon: const Icon(Icons.swap_horiz),
+                                icon: const Icon(Icons.swap_horiz, size: 18),
                                 label: const Text('Cambiar hogar'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_residence_button'),
-                                onPressed: () => context.go('/residence'),
-                                icon: const Icon(Icons.home_work_outlined),
-                                label: const Text('Mi residencia'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_members_button'),
-                                onPressed: () => context.go('/members'),
-                                icon: const Icon(Icons.group_outlined),
-                                label: const Text('Miembros'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_tasks_button'),
-                                onPressed: () => context.go('/tasks'),
-                                icon: const Icon(Icons.task_alt),
-                                label: const Text('Tareas'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_shopping_button'),
-                                onPressed: () => context.go('/shopping'),
-                                icon: const Icon(Icons.shopping_cart_outlined),
-                                label: const Text('Compras'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_expenses_button'),
-                                onPressed: () => context.go('/expenses'),
-                                icon: const Icon(Icons.receipt_long_outlined),
-                                label: const Text('Gastos'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_inventory_button'),
-                                onPressed: () => context.go('/inventory'),
-                                icon: const Icon(Icons.inventory_2_outlined),
-                                label: const Text('Inventario'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_maintenance_button'),
-                                onPressed: () => context.go('/maintenance'),
-                                icon: const Icon(Icons.build_outlined),
-                                label: const Text('Mantenimiento'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_documents_button'),
-                                onPressed: () => context.go('/documents'),
-                                icon: const Icon(Icons.folder_outlined),
-                                label: const Text('Documentos'),
-                              ),
-                              OutlinedButton.icon(
-                                key: const Key('open_reports_button'),
-                                onPressed: () => context.go('/reports'),
-                                icon: const Icon(Icons.bar_chart_outlined),
-                                label: const Text('Reportes'),
                               ),
                             ],
                           ),
