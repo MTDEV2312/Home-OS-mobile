@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/core/widgets/user_avatar.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
+import 'package:home_os_mobile/features/updates/app_update_controller.dart';
+import 'package:home_os_mobile/features/updates/app_update_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Screen for customizing HomeOS appearance, notifications, and profile.
@@ -17,6 +20,7 @@ class SettingsScreen extends ConsumerWidget {
     final themeController = ref.read(themePreferenceProvider.notifier);
     final settingsState = ref.watch(settingsControllerProvider);
     final settingsController = ref.read(settingsControllerProvider.notifier);
+    final isAndroid = ref.watch(appUpdateGatewayProvider).isAndroid;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
@@ -143,6 +147,12 @@ class SettingsScreen extends ConsumerWidget {
               key: const Key('settings_security_section'),
               onChangePassword: settingsController.changePassword,
             ),
+            if (isAndroid) ...[
+              const SizedBox(height: 16),
+              const _AppUpdatesSection(
+                key: Key('settings_updates_section'),
+              ),
+            ],
           ],
           ),
         ),
@@ -602,6 +612,151 @@ class _SecuritySectionState extends State<_SecuritySection> {
               key: const Key('settings_save_password_button'),
               onPressed: _isSaving ? null : _submit,
               child: const Text('Actualizar contraseña'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppUpdatesSection extends ConsumerStatefulWidget {
+  const _AppUpdatesSection({super.key});
+
+  @override
+  ConsumerState<_AppUpdatesSection> createState() => _AppUpdatesSectionState();
+}
+
+class _AppUpdatesSectionState extends ConsumerState<_AppUpdatesSection> {
+  String? _statusMessage;
+  bool _isError = false;
+
+  Future<void> _checkForUpdates() async {
+    final result = await ref
+        .read(appUpdateControllerProvider.notifier)
+        .checkForUpdatesManually();
+    if (!mounted) return;
+
+    switch (result.status) {
+      case ManualUpdateCheckStatus.updateAvailable:
+        setState(() {
+          _statusMessage = null;
+          _isError = false;
+        });
+        final release = result.release;
+        if (release == null) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            key: const Key('settings_update_confirm_dialog'),
+            title: const Text('Actualización disponible'),
+            content: Text(
+              'Hay una nueva versión disponible (${release.version.tag}). ¿Deseas actualizar la aplicación ahora?',
+            ),
+            actions: [
+              TextButton(
+                key: const Key('settings_update_decline_button'),
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Ahora no'),
+              ),
+              FilledButton(
+                key: const Key('settings_update_accept_button'),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Actualizar'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == true && mounted) {
+          unawaited(
+            ref
+                .read(appUpdateControllerProvider.notifier)
+                .confirmAndStartUpdate(release),
+          );
+        }
+      case ManualUpdateCheckStatus.upToDate:
+        setState(() {
+          _statusMessage = 'Ya tienes la última versión instalada.';
+          _isError = false;
+        });
+      case ManualUpdateCheckStatus.offline:
+        setState(() {
+          _statusMessage = 'Sin conexión a internet. Intenta nuevamente.';
+          _isError = true;
+        });
+      case ManualUpdateCheckStatus.error:
+        setState(() {
+          _statusMessage = 'No se pudo comprobar si hay actualizaciones.';
+          _isError = true;
+        });
+      case ManualUpdateCheckStatus.busy:
+      case ManualUpdateCheckStatus.unsupported:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final updateState = ref.watch(appUpdateControllerProvider);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final installed = updateState.installedVersion;
+    final installedLabel = installed != null ? 'v$installed' : '—';
+    final isBusy = updateState.isChecking || updateState.isDownloading;
+
+    return _SettingsSectionCard(
+      title: 'Actualizaciones',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Versión actual',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Text(
+                installedLabel,
+                key: const Key('settings_installed_version'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (_statusMessage != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _statusMessage!,
+              key: const Key('settings_update_status_text'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: _isError ? colors.error : colors.onSurfaceVariant,
+                fontWeight: _isError ? FontWeight.w500 : null,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              key: const Key('settings_check_updates_button'),
+              onPressed: isBusy ? null : _checkForUpdates,
+              icon: updateState.isChecking
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.system_update_outlined, size: 16),
+              label: Text(
+                updateState.isChecking
+                    ? 'Buscando actualizaciones...'
+                    : 'Buscar actualizaciones',
+              ),
             ),
           ),
         ],

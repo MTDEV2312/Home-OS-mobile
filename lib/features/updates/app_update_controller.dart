@@ -4,6 +4,24 @@ import 'package:home_os_mobile/features/updates/app_update_gateway.dart';
 
 const Object _unset = Object();
 
+/// Outcome reported by a user-initiated update check from Settings.
+enum ManualUpdateCheckStatus {
+  updateAvailable,
+  upToDate,
+  offline,
+  error,
+  busy,
+  unsupported,
+}
+
+/// Result returned by [AppUpdateController.checkForUpdatesManually].
+class ManualUpdateCheckResult {
+  const ManualUpdateCheckResult({required this.status, this.release});
+
+  final ManualUpdateCheckStatus status;
+  final AppReleaseInfo? release;
+}
+
 /// Immutable state for the in-app Android update alert banner.
 class AppUpdateState {
   const AppUpdateState({
@@ -14,6 +32,7 @@ class AppUpdateState {
     this.errorMessage,
     this.needsInstallPermission = false,
     this.dismissedVersion,
+    this.installedVersion,
   });
 
   final AppReleaseInfo? availableRelease;
@@ -23,6 +42,7 @@ class AppUpdateState {
   final String? errorMessage;
   final bool needsInstallPermission;
   final String? dismissedVersion;
+  final String? installedVersion;
 
   AppUpdateState copyWith({
     Object? availableRelease = _unset,
@@ -32,6 +52,7 @@ class AppUpdateState {
     Object? errorMessage = _unset,
     bool? needsInstallPermission,
     Object? dismissedVersion = _unset,
+    Object? installedVersion = _unset,
   }) {
     return AppUpdateState(
       availableRelease: identical(availableRelease, _unset)
@@ -50,8 +71,18 @@ class AppUpdateState {
       dismissedVersion: identical(dismissedVersion, _unset)
           ? this.dismissedVersion
           : dismissedVersion as String?,
+      installedVersion: identical(installedVersion, _unset)
+          ? this.installedVersion
+          : installedVersion as String?,
     );
   }
+}
+
+String? _normalizeInstalledVersion(String? raw) {
+  final parsed = SemanticVersion.tryParse(raw);
+  if (parsed != null) return parsed.normalized;
+  final trimmed = raw?.trim();
+  return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
 }
 
 /// Checks GitHub Releases on Android, downloads/verifies APKs, and manages dismissal persistence.
@@ -82,19 +113,21 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     if (!gateway.isAndroid) return;
 
     try {
+      final installedRaw = await gateway.getInstalledVersion();
+      if (_disposed) return;
+      final normalizedInstalled = _normalizeInstalledVersion(installedRaw);
+      final installed = SemanticVersion.tryParse(installedRaw);
+      state = state.copyWith(installedVersion: normalizedInstalled);
+
       final online = await ref.read(connectivityMonitorProvider).isOnline();
       if (!online || _disposed) return;
 
-      state = state.copyWith(isChecking: true);
-
-      final installedRaw = await gateway.getInstalledVersion();
-      final installed = SemanticVersion.tryParse(installedRaw);
-      if (installed == null || _disposed) {
-        if (!_disposed) {
-          state = state.copyWith(isChecking: false, availableRelease: null);
-        }
+      if (installed == null) {
+        state = state.copyWith(isChecking: false, availableRelease: null);
         return;
       }
+
+      state = state.copyWith(isChecking: true);
 
       final latest = await gateway.fetchLatestRelease();
       if (_disposed) return;
@@ -114,6 +147,92 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         state = state.copyWith(isChecking: false);
       }
     }
+  }
+
+  /// Runs a user-initiated update check, bypassing any previously dismissed version.
+  Future<ManualUpdateCheckResult> checkForUpdatesManually() async {
+    final gateway = ref.read(appUpdateGatewayProvider);
+    if (!gateway.isAndroid) {
+      return const ManualUpdateCheckResult(
+        status: ManualUpdateCheckStatus.unsupported,
+      );
+    }
+    if (_disposed || state.isChecking || state.isDownloading) {
+      return const ManualUpdateCheckResult(
+        status: ManualUpdateCheckStatus.busy,
+      );
+    }
+
+    try {
+      final installedRaw = await gateway.getInstalledVersion();
+      if (_disposed) {
+        return const ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.error,
+        );
+      }
+      final normalizedInstalled = _normalizeInstalledVersion(installedRaw);
+      final installed = SemanticVersion.tryParse(installedRaw);
+      state = state.copyWith(installedVersion: normalizedInstalled);
+
+      final online = await ref.read(connectivityMonitorProvider).isOnline();
+      if (_disposed) {
+        return const ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.error,
+        );
+      }
+      if (!online) {
+        return const ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.offline,
+        );
+      }
+      if (installed == null) {
+        return const ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.error,
+        );
+      }
+
+      state = state.copyWith(isChecking: true);
+      final latest = await gateway.fetchLatestRelease();
+      if (_disposed) {
+        return const ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.error,
+        );
+      }
+      state = state.copyWith(isChecking: false);
+
+      if (latest == null) {
+        return const ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.error,
+        );
+      }
+      if (latest.version > installed) {
+        return ManualUpdateCheckResult(
+          status: ManualUpdateCheckStatus.updateAvailable,
+          release: latest,
+        );
+      }
+      return const ManualUpdateCheckResult(
+        status: ManualUpdateCheckStatus.upToDate,
+      );
+    } catch (_) {
+      if (!_disposed) {
+        state = state.copyWith(isChecking: false);
+      }
+      return const ManualUpdateCheckResult(
+        status: ManualUpdateCheckStatus.error,
+      );
+    }
+  }
+
+  /// Activates a manually discovered [release] in the update banner and starts installing it.
+  Future<void> confirmAndStartUpdate(AppReleaseInfo release) async {
+    if (_disposed || state.isDownloading) return;
+    state = state.copyWith(
+      availableRelease: release,
+      errorMessage: null,
+      needsInstallPermission: false,
+    );
+    await startUpdate();
   }
 
   /// Verifies permission, downloads & verifies the APK, and launches the Android installer.

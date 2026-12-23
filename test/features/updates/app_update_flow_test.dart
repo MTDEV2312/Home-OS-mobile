@@ -517,4 +517,520 @@ void main() {
       expect(find.byKey(const Key('app_update_error_text')), findsNothing);
     },
   );
+
+  testWidgets(
+    'shows installed version and check-for-updates button in Settings on Android (even offline) and hides the section outside Android',
+    (tester) async {
+      Future<void> Function()? disposeCurrent;
+      addTearDown(() async => disposeCurrent?.call());
+
+      Future<_FakeAppUpdateGateway> mountAndOpenSettings({
+        required bool isAndroid,
+        required bool online,
+        required String installedVersion,
+      }) async {
+        await disposeCurrent?.call();
+        final db = AppDatabase.inMemory();
+        if (!online) {
+          await db.replaceHouseholds('user-1', [
+            CachedHouseholdsCompanion.insert(
+              userId: 'user-1',
+              householdId: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+              role: 'OWNER',
+            ),
+          ]);
+        }
+        final authGateway = FakeAuthGateway(
+          initialUser: const AuthUser(
+            id: 'user-1',
+            email: 'ana@test.invalid',
+            name: 'Ana Terán',
+          ),
+        );
+        final householdGateway = FakeHouseholdGateway(
+          households: const [
+            UserHousehold(
+              household: Household(
+                id: 'hh-1',
+                name: 'Casa Norte',
+                inviteCode: 'NORTE123',
+                ownerId: 'user-1',
+              ),
+              role: HouseholdRole.owner,
+            ),
+          ],
+        );
+        final connectivity = _FakeConnectivityMonitor(online: online);
+        final updateGateway = _FakeAppUpdateGateway(
+          isAndroid: isAndroid,
+          installedVersion: installedVersion,
+        );
+        disposeCurrent = () async {
+          disposeCurrent = null;
+          await connectivity.dispose();
+          authGateway.dispose();
+          await db.close();
+        };
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              authGatewayProvider.overrideWithValue(authGateway),
+              householdGatewayProvider.overrideWithValue(householdGateway),
+              dashboardGatewayProvider.overrideWithValue(
+                const _FakeDashboardGateway(),
+              ),
+              appDatabaseProvider.overrideWithValue(db),
+              connectivityMonitorProvider.overrideWithValue(connectivity),
+              appUpdateGatewayProvider.overrideWithValue(updateGateway),
+              appUpdateStoreProvider.overrideWithValue(
+                InMemoryAppUpdateStore(),
+              ),
+            ],
+            child: const HomeOsApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open_settings_button')));
+        await tester.pumpAndSettle();
+        return updateGateway;
+      }
+
+      // 1. Android online
+      await mountAndOpenSettings(
+        isAndroid: true,
+        online: true,
+        installedVersion: '1.1.0',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('settings_updates_section')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings_updates_section')), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('settings_installed_version')))
+            .data,
+        'v1.1.0',
+      );
+      expect(
+        find.byKey(const Key('settings_check_updates_button')),
+        findsOneWidget,
+      );
+
+      // 2. Android offline
+      final offlineGateway = await mountAndOpenSettings(
+        isAndroid: true,
+        online: false,
+        installedVersion: '1.1.0',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('settings_updates_section')),
+      );
+      await tester.pumpAndSettle();
+      expect(offlineGateway.fetchCalls, 0);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('settings_installed_version')))
+            .data,
+        'v1.1.0',
+      );
+      expect(
+        find.byKey(const Key('settings_check_updates_button')),
+        findsOneWidget,
+      );
+
+      // 3. Non-Android
+      await mountAndOpenSettings(
+        isAndroid: false,
+        online: true,
+        installedVersion: '1.1.0',
+      );
+      expect(find.byKey(const Key('settings_updates_section')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'prompts confirmation when manual check finds a newer version (even if previously postponed) and leaves app unchanged when declined',
+    (tester) async {
+      const v120 = AppReleaseInfo(
+        version: SemanticVersion(1, 2, 0),
+        tagName: 'v1.2.0',
+        apkDownloadUrl:
+            'https://github.com/MTDEV2312/Home-OS-mobile/releases/download/v1.2.0/home-os-mobile-v1.2.0.apk',
+      );
+      final store = InMemoryAppUpdateStore('1.2.0');
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final connectivity = _FakeConnectivityMonitor(online: true);
+      final updateGateway = _FakeAppUpdateGateway(
+        isAndroid: true,
+        installedVersion: '1.1.0',
+        latestRelease: v120,
+      );
+      addTearDown(() async {
+        await connectivity.dispose();
+        authGateway.dispose();
+        await db.close();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            dashboardGatewayProvider.overrideWithValue(
+              const _FakeDashboardGateway(),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            appUpdateGatewayProvider.overrideWithValue(updateGateway),
+            appUpdateStoreProvider.overrideWithValue(store),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('app_update_banner')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('open_settings_button')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const Key('settings_check_updates_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings_check_updates_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('v1.2.0'), findsWidgets);
+
+      await tester.tap(find.byKey(const Key('settings_update_decline_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsNothing,
+      );
+      expect(updateGateway.downloadCalls, 0);
+      expect(updateGateway.installCalls, 0);
+      expect(find.byKey(const Key('app_update_banner')), findsNothing);
+      expect(store.getDismissedVersion(), '1.2.0');
+    },
+  );
+
+  testWidgets(
+    'starts existing update download and installation flow with banner progress when user accepts the confirmation dialog',
+    (tester) async {
+      const v120 = AppReleaseInfo(
+        version: SemanticVersion(1, 2, 0),
+        tagName: 'v1.2.0',
+        apkDownloadUrl:
+            'https://github.com/MTDEV2312/Home-OS-mobile/releases/download/v1.2.0/home-os-mobile-v1.2.0.apk',
+      );
+      final store = InMemoryAppUpdateStore('1.2.0');
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final connectivity = _FakeConnectivityMonitor(online: true);
+      final updateGateway = _FakeAppUpdateGateway(
+        isAndroid: true,
+        installedVersion: '1.1.0',
+        latestRelease: v120,
+      );
+      final completer = Completer<String>();
+      void Function(double? progress)? emitProgress;
+      updateGateway.downloadHandler = (_, onProgress) {
+        emitProgress = onProgress;
+        return completer.future;
+      };
+      addTearDown(() async {
+        await connectivity.dispose();
+        authGateway.dispose();
+        await db.close();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            dashboardGatewayProvider.overrideWithValue(
+              const _FakeDashboardGateway(),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            appUpdateGatewayProvider.overrideWithValue(updateGateway),
+            appUpdateStoreProvider.overrideWithValue(store),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('app_update_banner')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('open_settings_button')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const Key('settings_check_updates_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings_check_updates_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('settings_update_accept_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('app_update_banner')), findsOneWidget);
+
+      emitProgress?.call(0.60);
+      await tester.pump();
+
+      final progressBar = tester.widget<LinearProgressIndicator>(
+        find.byKey(const Key('app_update_progress_bar')),
+      );
+      expect(progressBar.value, 0.60);
+      expect(find.text('Descargando v1.2.0... 60%'), findsOneWidget);
+
+      completer.complete('/cache/updates/home-os-mobile-v1.2.0.apk');
+      await tester.pumpAndSettle();
+
+      expect(updateGateway.downloadCalls, 1);
+      expect(updateGateway.installCalls, 1);
+      expect(
+        updateGateway.lastInstalledPath,
+        '/cache/updates/home-os-mobile-v1.2.0.apk',
+      );
+      expect(find.byKey(const Key('app_update_progress_bar')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'shows clear feedback without downloading when manual check finds app is up to date, offline, or fails',
+    (tester) async {
+      const v120 = AppReleaseInfo(
+        version: SemanticVersion(1, 2, 0),
+        tagName: 'v1.2.0',
+        apkDownloadUrl:
+            'https://github.com/MTDEV2312/Home-OS-mobile/releases/download/v1.2.0/home-os-mobile-v1.2.0.apk',
+      );
+
+      Future<void> Function()? disposeCurrent;
+      addTearDown(() async => disposeCurrent?.call());
+
+      Future<_FakeAppUpdateGateway> mountAndCheck({
+        required bool online,
+        required String installedVersion,
+        AppReleaseInfo? release,
+        bool throwOnFetch = false,
+      }) async {
+        await disposeCurrent?.call();
+        final db = AppDatabase.inMemory();
+        if (!online) {
+          await db.replaceHouseholds('user-1', [
+            CachedHouseholdsCompanion.insert(
+              userId: 'user-1',
+              householdId: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+              role: 'OWNER',
+            ),
+          ]);
+        }
+        final authGateway = FakeAuthGateway(
+          initialUser: const AuthUser(
+            id: 'user-1',
+            email: 'ana@test.invalid',
+            name: 'Ana Terán',
+          ),
+        );
+        final householdGateway = FakeHouseholdGateway(
+          households: const [
+            UserHousehold(
+              household: Household(
+                id: 'hh-1',
+                name: 'Casa Norte',
+                inviteCode: 'NORTE123',
+                ownerId: 'user-1',
+              ),
+              role: HouseholdRole.owner,
+            ),
+          ],
+        );
+        final connectivity = _FakeConnectivityMonitor(online: online);
+        final updateGateway = _FakeAppUpdateGateway(
+          isAndroid: true,
+          installedVersion: installedVersion,
+          latestRelease: release,
+          throwOnFetch: throwOnFetch,
+        );
+        disposeCurrent = () async {
+          disposeCurrent = null;
+          await connectivity.dispose();
+          authGateway.dispose();
+          await db.close();
+        };
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              authGatewayProvider.overrideWithValue(authGateway),
+              householdGatewayProvider.overrideWithValue(householdGateway),
+              dashboardGatewayProvider.overrideWithValue(
+                const _FakeDashboardGateway(),
+              ),
+              appDatabaseProvider.overrideWithValue(db),
+              connectivityMonitorProvider.overrideWithValue(connectivity),
+              appUpdateGatewayProvider.overrideWithValue(updateGateway),
+              appUpdateStoreProvider.overrideWithValue(
+                InMemoryAppUpdateStore(),
+              ),
+            ],
+            child: const HomeOsApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open_settings_button')));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const Key('settings_check_updates_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('settings_check_updates_button')));
+        await tester.pumpAndSettle();
+        return updateGateway;
+      }
+
+      // 1. Up to date
+      final upToDate = await mountAndCheck(
+        online: true,
+        installedVersion: '1.2.0',
+        release: v120,
+      );
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('settings_update_status_text')))
+            .data,
+        'Ya tienes la última versión instalada.',
+      );
+      expect(upToDate.downloadCalls, 0);
+
+      // 2. Offline
+      final offline = await mountAndCheck(
+        online: false,
+        installedVersion: '1.1.0',
+        release: v120,
+      );
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('settings_update_status_text')))
+            .data,
+        'Sin conexión a internet. Intenta nuevamente.',
+      );
+      expect(offline.fetchCalls, 0);
+      expect(offline.downloadCalls, 0);
+
+      // 3. Fetch throws
+      final throwing = await mountAndCheck(
+        online: true,
+        installedVersion: '1.1.0',
+        throwOnFetch: true,
+      );
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('settings_update_status_text')))
+            .data,
+        'No se pudo comprobar si hay actualizaciones.',
+      );
+      expect(throwing.downloadCalls, 0);
+
+      // 4. Null release
+      final missing = await mountAndCheck(
+        online: true,
+        installedVersion: '1.1.0',
+        release: null,
+      );
+      expect(
+        find.byKey(const Key('settings_update_confirm_dialog')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('settings_update_status_text')))
+            .data,
+        'No se pudo comprobar si hay actualizaciones.',
+      );
+      expect(missing.downloadCalls, 0);
+    },
+  );
 }
