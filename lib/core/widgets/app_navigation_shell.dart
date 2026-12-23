@@ -1,4 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/features/updates/app_update_controller.dart';
+import 'package:home_os_mobile/features/updates/app_update_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Maps an authenticated route [location] to its bottom navigation bar index.
@@ -154,7 +157,7 @@ Future<void> showMoreNavigationSheet(
 }
 
 /// Persistent shell rendering the 5-destination horizontal bottom navigation bar.
-class AppNavigationShell extends StatelessWidget {
+class AppNavigationShell extends ConsumerWidget {
   const AppNavigationShell({
     super.key,
     required this.location,
@@ -180,12 +183,30 @@ class AppNavigationShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).colorScheme;
     final selectedIndex = navIndexForLocation(location);
+    final availableRelease = ref.watch(
+      appUpdateControllerProvider.select((state) => state.availableRelease),
+    );
 
     return Scaffold(
-      body: child,
+      body: availableRelease == null
+          ? child
+          : Column(
+              children: [
+                SafeArea(
+                  bottom: false,
+                  child: _AppUpdateBanner(
+                    release: availableRelease,
+                    onDismiss: () => ref
+                        .read(appUpdateControllerProvider.notifier)
+                        .dismissUpdate(),
+                  ),
+                ),
+                Expanded(child: child),
+              ],
+            ),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
@@ -230,6 +251,54 @@ class AppNavigationShell extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AppUpdateBanner extends StatelessWidget {
+  const _AppUpdateBanner({
+    required this.release,
+    required this.onDismiss,
+  });
+
+  final AppReleaseInfo release;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Container(
+      key: const Key('app_update_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        border: Border(
+          bottom: BorderSide(color: colors.outlineVariant, width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.system_update_outlined, size: 18, color: colors.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Nueva versión disponible: ${release.version.tag}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onPrimaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const Key('app_update_dismiss_button'),
+            onPressed: onDismiss,
+            child: const Text('Más tarde'),
+          ),
+        ],
       ),
     );
   }

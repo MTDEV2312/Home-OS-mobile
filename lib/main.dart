@@ -51,6 +51,7 @@ import 'package:home_os_mobile/features/shopping/supabase_shopping_gateway.dart'
 import 'package:home_os_mobile/features/tasks/supabase_task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_screen.dart';
+import 'package:home_os_mobile/features/updates/app_update_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
@@ -116,6 +117,12 @@ Future<void> main() async {
         ),
         connectivityMonitorProvider.overrideWithValue(
           ConnectivityPlusMonitor(),
+        ),
+        appUpdateGatewayProvider.overrideWithValue(
+          GitHubAndroidUpdateGateway(),
+        ),
+        appUpdateStoreProvider.overrideWithValue(
+          SharedPreferencesAppUpdateStore(prefs),
         ),
       ],
       child: HomeOsApp(
