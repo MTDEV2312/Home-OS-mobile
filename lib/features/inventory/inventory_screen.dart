@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/date_picker_field.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/inventory/inventory_controller.dart';
 import 'package:home_os_mobile/features/inventory/inventory_gateway.dart';
 import 'package:material_ui/material_ui.dart';
@@ -235,6 +237,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       builder: (_) => _InventoryItemFormDialog(
         initialItem: item,
         categoryNames: categoryNames,
+        now: ref.read(clockProvider)(),
         onSubmit: (input) => item == null
             ? ref.read(inventoryControllerProvider.notifier).createItem(input)
             : ref
@@ -306,11 +309,13 @@ class _InventoryItemFormDialog extends StatefulWidget {
   const _InventoryItemFormDialog({
     this.initialItem,
     required this.categoryNames,
+    required this.now,
     required this.onSubmit,
   });
 
   final InventoryItemModel? initialItem;
   final List<String> categoryNames;
+  final DateTime now;
   final Future<void> Function(CreateInventoryItemInput input) onSubmit;
 
   @override
@@ -323,7 +328,7 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
   late final TextEditingController _brandController;
   late final TextEditingController _quantityController;
   late final TextEditingController _minStockController;
-  late final TextEditingController _expiryController;
+  String? _expiryDate;
   late final TextEditingController _locationController;
 
   late final List<String> _unitOptions;
@@ -349,9 +354,10 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
     _minStockController = TextEditingController(
       text: initial != null ? _formatNumber(initial.minimumThreshold) : '1',
     );
-    _expiryController = TextEditingController(
-      text: initial?.expirationDate?.split('T').first ?? '',
-    );
+    final rawExpiry = initial?.expirationDate?.split('T').first.trim();
+    _expiryDate = (rawExpiry != null && rawExpiry.isNotEmpty)
+        ? rawExpiry
+        : null;
     _locationController = TextEditingController(
       text: initial != null ? (initial.location ?? '') : 'Alacena',
     );
@@ -380,7 +386,6 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
     _brandController.dispose();
     _quantityController.dispose();
     _minStockController.dispose();
-    _expiryController.dispose();
     _locationController.dispose();
     super.dispose();
   }
@@ -408,14 +413,6 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
       return;
     }
 
-    final expiry = _expiryController.text.trim();
-    if (expiry.isNotEmpty && !_isValidIsoDate(expiry)) {
-      setState(
-        () => _error = 'La fecha de vencimiento debe usar formato AAAA-MM-DD',
-      );
-      return;
-    }
-
     setState(() {
       _error = null;
       _saving = true;
@@ -430,7 +427,7 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
           unit: _selectedUnit,
           minimumThreshold: minStock,
           categoryName: _selectedCategory,
-          expirationDate: expiry.isEmpty ? null : expiry,
+          expirationDate: _expiryDate,
           location: _locationController.text.trim(),
         ),
       );
@@ -452,17 +449,6 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
         });
       }
     }
-  }
-
-  static bool _isValidIsoDate(String raw) {
-    final datePart = raw.split('T').first;
-    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(datePart);
-    if (match == null) return false;
-    final year = int.parse(match.group(1)!);
-    final month = int.parse(match.group(2)!);
-    final day = int.parse(match.group(3)!);
-    final parsed = DateTime(year, month, day);
-    return parsed.year == year && parsed.month == month && parsed.day == day;
   }
 
   @override
@@ -539,32 +525,26 @@ class _InventoryItemFormDialogState extends State<_InventoryItemFormDialog> {
                 },
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('inventory_min_stock_field'),
-                      controller: _minStockController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Stock mínimo',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('inventory_expiry_field'),
-                      controller: _expiryController,
-                      decoration: const InputDecoration(
-                        labelText: 'Vencimiento',
-                        hintText: 'AAAA-MM-DD',
-                      ),
-                    ),
-                  ),
-                ],
+              TextField(
+                key: const Key('inventory_min_stock_field'),
+                controller: _minStockController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Stock mínimo',
+                ),
+              ),
+              const SizedBox(height: 12),
+              DatePickerField(
+                key: const Key('inventory_expiry_field'),
+                clearButtonKey: const Key('inventory_expiry_clear_button'),
+                labelText: 'Vencimiento (opcional)',
+                value: _expiryDate,
+                now: widget.now,
+                enabled: !_saving,
+                allowClear: true,
+                onChanged: (value) => setState(() => _expiryDate = value),
               ),
               const SizedBox(height: 12),
               TextField(

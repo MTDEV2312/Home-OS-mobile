@@ -632,7 +632,7 @@ void main() {
       );
       expect(inventoryGateway.createItemCalls, 0);
 
-      // Validation 3: invalid expiration date
+      // Validation 3: manual typing in expiration date is blocked
       await tester.ensureVisible(
         find.byKey(const Key('inventory_quantity_field')),
       );
@@ -647,18 +647,9 @@ void main() {
         find.byKey(const Key('inventory_expiry_field')),
         '2026-02-30',
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('save_inventory_item_button')),
-      );
-      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
       await tester.pumpAndSettle();
 
-      expect(
-        tester
-            .widget<Text>(find.byKey(const Key('inventory_form_error')))
-            .data,
-        contains('La fecha de vencimiento'),
-      );
+      expect(find.text('2026-02-30'), findsNothing);
       expect(inventoryGateway.createItemCalls, 0);
 
       // Valid submission with new category 'Botiquín'
@@ -690,13 +681,7 @@ void main() {
         find.byKey(const Key('inventory_min_stock_field')),
         '2',
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('inventory_expiry_field')),
-      );
-      await tester.enterText(
-        find.byKey(const Key('inventory_expiry_field')),
-        '2026-12-25',
-      );
+      await _pickInventoryExpiryDate(tester, '25');
       await tester.ensureVisible(
         find.byKey(const Key('inventory_location_field')),
       );
@@ -917,13 +902,7 @@ void main() {
         find.byKey(const Key('inventory_min_stock_field')),
         '2',
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('inventory_expiry_field')),
-      );
-      await tester.enterText(
-        find.byKey(const Key('inventory_expiry_field')),
-        '2026-12-26',
-      );
+      await _pickInventoryExpiryDate(tester, '26');
       await tester.ensureVisible(
         find.byKey(const Key('inventory_location_field')),
       );
@@ -1172,13 +1151,7 @@ void main() {
         find.byKey(const Key('inventory_min_stock_field')),
         '2',
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('inventory_expiry_field')),
-      );
-      await tester.enterText(
-        find.byKey(const Key('inventory_expiry_field')),
-        '2026-12-26',
-      );
+      await _pickInventoryExpiryDate(tester, '26');
       await tester.ensureVisible(
         find.byKey(const Key('inventory_location_field')),
       );
@@ -2635,4 +2608,327 @@ void main() {
       expect(await db.getInventoryItemsForHousehold('hh-1'), hasLength(2));
     },
   );
+
+  testWidgets(
+    'creates inventory item with expiration date chosen from Spanish calendar online and offline without allowing manual typing',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final inventoryGateway = FakeInventoryGateway();
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventoryGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openSecondaryModule(tester, 'open_inventory_button');
+
+      // Online creation
+      await tester.tap(find.byKey(const Key('new_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      final expiryField = find.byKey(const Key('inventory_expiry_field'));
+      await tester.ensureVisible(expiryField);
+      await tester.pumpAndSettle();
+      await tester.enterText(expiryField, '2026-02-30');
+      await tester.pumpAndSettle();
+      expect(find.text('2026-02-30'), findsNothing);
+
+      await tester.tap(expiryField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('diciembre', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.text('Cancelar')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.byIcon(Icons.edit)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('25')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: expiryField, matching: find.text('2026-12-25')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const Key('inventory_name_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Leche',
+      );
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.createItemCalls, 1);
+      final remoteOnline = (await inventoryGateway.getInventoryData('hh-1'))
+          .items
+          .firstWhere((i) => i.name == 'Leche');
+      expect(remoteOnline.expirationDate, '2026-12-25');
+      final cachedOnline = (await db.getInventoryItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.name == 'Leche');
+      expect(cachedOnline.expirationDate, '2026-12-25');
+
+      // Offline creation and reconnect sync
+      connectivity.setOnline(false);
+      await tester.tap(find.byKey(const Key('new_inventory_item_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('inventory_name_field')),
+        'Yogur',
+      );
+      await _pickInventoryExpiryDate(tester, '28');
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.createItemCalls, 1);
+      final cachedOffline = (await db.getInventoryItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.name == 'Yogur');
+      expect(cachedOffline.expirationDate, '2026-12-28');
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      final remoteOffline = (await inventoryGateway.getInventoryData('hh-1'))
+          .items
+          .firstWhere((i) => i.name == 'Yogur');
+      expect(remoteOffline.expirationDate, '2026-12-28');
+    },
+  );
+
+  testWidgets(
+    'edits inventory item expiration date from calendar preselected on existing date and clears it to save without expiration date',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final inventoryGateway = FakeInventoryGateway(
+        itemsByHousehold: const {
+          'hh-1': [
+            InventoryItemModel(
+              id: 'inv-1',
+              householdId: 'hh-1',
+              name: 'Harina',
+              currentQuantity: 2,
+              unit: 'kg',
+              minimumThreshold: 1,
+              expirationDate: '2026-09-10',
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            inventoryGatewayProvider.overrideWithValue(inventoryGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openSecondaryModule(tester, 'open_inventory_button');
+
+      final editButton = find.byKey(const Key('inventory_edit_inv-1'));
+      await tester.ensureVisible(editButton);
+      await tester.pumpAndSettle();
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+
+      final expiryField = find.byKey(const Key('inventory_expiry_field'));
+      await tester.ensureVisible(expiryField);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: expiryField, matching: find.text('2026-09-10')),
+        findsOneWidget,
+      );
+
+      await tester.tap(expiryField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('septiembre', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('18')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: expiryField, matching: find.text('2026-09-18')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.updateItemCalls, 1);
+      final remoteUpdated = (await inventoryGateway.getInventoryData('hh-1'))
+          .items
+          .firstWhere((i) => i.id == 'inv-1');
+      expect(remoteUpdated.expirationDate, '2026-09-18');
+      final cachedUpdated = (await db.getInventoryItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.id == 'inv-1');
+      expect(cachedUpdated.expirationDate, '2026-09-18');
+
+      // Clear optional expiration date
+      await tester.tap(find.byKey(const Key('inventory_edit_inv-1')));
+      await tester.pumpAndSettle();
+
+      final clearButton = find.byKey(const Key('inventory_expiry_clear_button'));
+      await tester.ensureVisible(clearButton);
+      await tester.pumpAndSettle();
+      await tester.tap(clearButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_inventory_item_button')));
+      await tester.pumpAndSettle();
+
+      expect(inventoryGateway.updateItemCalls, 2);
+      final remoteCleared = (await inventoryGateway.getInventoryData('hh-1'))
+          .items
+          .firstWhere((i) => i.id == 'inv-1');
+      expect(remoteCleared.expirationDate, isNull);
+      final cachedCleared = (await db.getInventoryItemsForHousehold('hh-1'))
+          .firstWhere((i) => i.id == 'inv-1');
+      expect(cachedCleared.expirationDate, isNull);
+    },
+  );
+}
+
+Future<void> _pickInventoryExpiryDate(WidgetTester tester, String day) async {
+  final field = find.byKey(const Key('inventory_expiry_field'));
+  await tester.ensureVisible(field);
+  await tester.pumpAndSettle();
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+  final calendarDialog = find.byType(DatePickerDialog);
+  await tester.tap(
+    find.descendant(of: calendarDialog, matching: find.text(day)),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+  );
+  await tester.pumpAndSettle();
 }
