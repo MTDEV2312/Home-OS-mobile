@@ -14,6 +14,7 @@ Flutter mobile port of HomeOS (web application), sharing its existing Supabase b
 - **Offline Cache & Sync**: `drift` (SQLite), `connectivity_plus`
 - **State & Routing**: `flutter_riverpod`, `go_router`
 - **Feature Packages**: `fl_chart` (reports), `qr_flutter` & `mobile_scanner` (household invites), `file_picker` & `image_picker` (documents & avatars), `printing` & `pdf` (report export), `flutter_local_notifications` (OS local notifications, no Firebase/FCM)
+- **Branding (Icons & Splash)**: Official HomeOS vector logo (`Logo.tsx` / `logo.svg`) styled with HomeOS tokens (`#F5F4EF` / `#181817` light, `#151613` / `#F1F0E9` dark) for Android (adaptive + legacy launcher icons and Android 12+ splash) and iOS.
 
 ## Architectural Constraints (Expensive Decisions)
 - **Multi-tenant**: Multiple households per user, isolated by `household_id` and enforced via Supabase RLS.
