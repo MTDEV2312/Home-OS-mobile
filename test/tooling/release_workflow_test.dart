@@ -22,7 +22,9 @@ void main() {
       // Loop guard, permissions, and concurrency
       expect(workflow, contains('chore(release):'));
       expect(workflow, contains('[skip ci]'));
+      expect(workflow, contains('permissions:'));
       expect(workflow, contains('contents: write'));
+      expect(workflow, contains('environment: Production'));
       expect(workflow, contains('concurrency:'));
       expect(workflow, contains('cancel-in-progress: false'));
 
@@ -78,6 +80,7 @@ void main() {
       expect(readme, contains('ANDROID_KEY_PASSWORD'));
       expect(readme, contains('workflow_dispatch'));
       expect(readme, contains('Release APK'));
+      expect(readme, contains('Production'));
     },
   );
 }

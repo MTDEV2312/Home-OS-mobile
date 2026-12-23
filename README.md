@@ -30,7 +30,7 @@ The **Release APK** workflow (`.github/workflows/release-apk.yml`) automates sem
 
 ### Required Repository Secrets
 
-Configure these under **Settings -> Secrets and variables -> Actions**:
+Configure these under **Settings -> Environments -> Production** (or **Settings -> Secrets and variables -> Actions** if you prefer repository-level secrets):
 
 | Secret | Required | Description |
 | --- | --- | --- |
