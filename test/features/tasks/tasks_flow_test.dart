@@ -2165,6 +2165,97 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'does not overflow on narrow viewports when a task has a long assignee name',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'mem-2',
+              userId: 'user-2',
+              role: HouseholdRole.member,
+              name: 'Usuario Ejemplo Con Nombre Muy Largo',
+              email: 'usuario.ejemplo@test.invalid',
+            ),
+          ],
+        },
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 't-long',
+              householdId: 'hh-1',
+              title: 'prueba de tarea',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-01-20',
+              assignedTo: 'user-2',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(taskGateway: taskGateway),
+            ),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final assigneeText = tester.widget<Text>(
+        find.text('Usuario Ejemplo Con Nombre Muy Largo'),
+      );
+      expect(assigneeText.maxLines, 1);
+      expect(assigneeText.overflow, TextOverflow.ellipsis);
+    },
+  );
 }
 
 class _TasksFakeHttpOverrides extends HttpOverrides {

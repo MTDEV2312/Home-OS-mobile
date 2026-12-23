@@ -267,15 +267,20 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                                       ),
                                                     ),
                                                     const SizedBox(width: 4),
-                                                    Text(
-                                                      assigneeName,
-                                                      style: theme
-                                                          .textTheme
-                                                          .bodySmall
-                                                          ?.copyWith(
-                                                            color: colors
-                                                                .onSurfaceVariant,
-                                                          ),
+                                                    Flexible(
+                                                      child: Text(
+                                                        assigneeName,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: theme
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              color: colors
+                                                                  .onSurfaceVariant,
+                                                            ),
+                                                      ),
                                                     ),
                                                   ],
                                                 ),
