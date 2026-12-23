@@ -42,6 +42,7 @@ class _FakeAppUpdateGateway implements AppUpdateGateway {
     this.installedVersion,
     this.latestRelease,
     this.throwOnFetch = false,
+    this.canInstall = true,
   });
 
   @override
@@ -49,7 +50,18 @@ class _FakeAppUpdateGateway implements AppUpdateGateway {
   final String? installedVersion;
   final AppReleaseInfo? latestRelease;
   final bool throwOnFetch;
+  bool canInstall;
+  Future<String> Function(
+    AppReleaseInfo release,
+    void Function(double? progress)? onProgress,
+  )?
+  downloadHandler;
+
   int fetchCalls = 0;
+  int openSettingsCalls = 0;
+  int downloadCalls = 0;
+  int installCalls = 0;
+  String? lastInstalledPath;
 
   @override
   Future<String?> getInstalledVersion() async => installedVersion;
@@ -61,6 +73,33 @@ class _FakeAppUpdateGateway implements AppUpdateGateway {
       throw Exception('Network failure');
     }
     return latestRelease;
+  }
+
+  @override
+  Future<bool> canRequestPackageInstalls() async => canInstall;
+
+  @override
+  Future<void> openUnknownSourcesSettings() async {
+    openSettingsCalls++;
+  }
+
+  @override
+  Future<String> downloadAndVerifyApk({
+    required AppReleaseInfo release,
+    void Function(double? progress)? onProgress,
+  }) async {
+    downloadCalls++;
+    final handler = downloadHandler;
+    if (handler != null) {
+      return handler(release, onProgress);
+    }
+    return '/cache/updates/home-os-mobile-${release.version.tag}.apk';
+  }
+
+  @override
+  Future<void> installApk(String filePath) async {
+    installCalls++;
+    lastInstalledPath = filePath;
   }
 }
 
@@ -314,6 +353,168 @@ void main() {
       expect(nonAndroid.fetchCalls, 0);
       expect(find.byKey(const Key('app_update_banner')), findsNothing);
       expect(find.byKey(const Key('auth_home_screen')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'downloads APK with progress and launches installer on Actualizar tap, guides user when install permission is missing, and shows retryable error on offline, download, or checksum failure',
+    (tester) async {
+      const v120 = AppReleaseInfo(
+        version: SemanticVersion(1, 2, 0),
+        tagName: 'v1.2.0',
+        apkDownloadUrl:
+            'https://github.com/MTDEV2312/Home-OS-mobile/releases/download/v1.2.0/home-os-mobile-v1.2.0.apk',
+        sha256DownloadUrl:
+            'https://github.com/MTDEV2312/Home-OS-mobile/releases/download/v1.2.0/home-os-mobile-v1.2.0.apk.sha256',
+      );
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final connectivity = _FakeConnectivityMonitor(online: true);
+      final updateGateway = _FakeAppUpdateGateway(
+        isAndroid: true,
+        installedVersion: '1.1.0',
+        latestRelease: v120,
+        canInstall: false,
+      );
+      addTearDown(() async {
+        await connectivity.dispose();
+        authGateway.dispose();
+        await db.close();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            dashboardGatewayProvider.overrideWithValue(
+              const _FakeDashboardGateway(),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            appUpdateGatewayProvider.overrideWithValue(updateGateway),
+            appUpdateStoreProvider.overrideWithValue(InMemoryAppUpdateStore()),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Missing unknown-sources permission
+      expect(find.byKey(const Key('app_update_banner')), findsOneWidget);
+      expect(find.text('Actualizar'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('app_update_install_button')));
+      await tester.pumpAndSettle();
+
+      expect(updateGateway.openSettingsCalls, 1);
+      expect(updateGateway.downloadCalls, 0);
+      expect(updateGateway.installCalls, 0);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('app_update_error_text')))
+            .data,
+        contains('Instalar apps desconocidas'),
+      );
+
+      // 2. Offline guard
+      updateGateway.canInstall = true;
+      connectivity.online = false;
+      await tester.tap(find.byKey(const Key('app_update_install_button')));
+      await tester.pumpAndSettle();
+
+      expect(updateGateway.downloadCalls, 0);
+      expect(updateGateway.installCalls, 0);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('app_update_error_text')))
+            .data,
+        contains('conexión'),
+      );
+
+      // 3. Checksum failure + retry label
+      connectivity.online = true;
+      updateGateway.downloadHandler = (_, _) async {
+        throw const AppUpdateFailure(
+          'El archivo descargado no pasó la verificación de seguridad.',
+        );
+      };
+      await tester.tap(find.byKey(const Key('app_update_install_button')));
+      await tester.pumpAndSettle();
+
+      expect(updateGateway.downloadCalls, 1);
+      expect(updateGateway.installCalls, 0);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('app_update_error_text')))
+            .data,
+        contains('verificación de seguridad'),
+      );
+      expect(find.text('Reintentar'), findsOneWidget);
+
+      // 4. Retry succeeds with live download progress and launches installer
+      final completer = Completer<String>();
+      void Function(double? progress)? emitProgress;
+      updateGateway.downloadHandler = (_, onProgress) {
+        emitProgress = onProgress;
+        return completer.future;
+      };
+
+      await tester.tap(find.byKey(const Key('app_update_install_button')));
+      await tester.pump();
+      emitProgress?.call(0.45);
+      await tester.pump();
+
+      final progressBar = tester.widget<LinearProgressIndicator>(
+        find.byKey(const Key('app_update_progress_bar')),
+      );
+      expect(progressBar.value, 0.45);
+      expect(find.text('Descargando v1.2.0... 45%'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('app_update_install_button')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const Key('app_update_dismiss_button')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      completer.complete('/cache/updates/home-os-mobile-v1.2.0.apk');
+      await tester.pumpAndSettle();
+
+      expect(updateGateway.installCalls, 1);
+      expect(
+        updateGateway.lastInstalledPath,
+        '/cache/updates/home-os-mobile-v1.2.0.apk',
+      );
+      expect(find.byKey(const Key('app_update_progress_bar')), findsNothing);
+      expect(find.byKey(const Key('app_update_error_text')), findsNothing);
     },
   );
 }

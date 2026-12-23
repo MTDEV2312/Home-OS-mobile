@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_os_mobile/features/updates/app_update_controller.dart';
-import 'package:home_os_mobile/features/updates/app_update_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Maps an authenticated route [location] to its bottom navigation bar index.
@@ -186,9 +185,8 @@ class AppNavigationShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).colorScheme;
     final selectedIndex = navIndexForLocation(location);
-    final availableRelease = ref.watch(
-      appUpdateControllerProvider.select((state) => state.availableRelease),
-    );
+    final updateState = ref.watch(appUpdateControllerProvider);
+    final availableRelease = updateState.availableRelease;
 
     return Scaffold(
       body: availableRelease == null
@@ -198,7 +196,10 @@ class AppNavigationShell extends ConsumerWidget {
                 SafeArea(
                   bottom: false,
                   child: _AppUpdateBanner(
-                    release: availableRelease,
+                    state: updateState,
+                    onUpdate: () => ref
+                        .read(appUpdateControllerProvider.notifier)
+                        .startUpdate(),
                     onDismiss: () => ref
                         .read(appUpdateControllerProvider.notifier)
                         .dismissUpdate(),
@@ -258,45 +259,94 @@ class AppNavigationShell extends ConsumerWidget {
 
 class _AppUpdateBanner extends StatelessWidget {
   const _AppUpdateBanner({
-    required this.release,
+    required this.state,
+    required this.onUpdate,
     required this.onDismiss,
   });
 
-  final AppReleaseInfo release;
+  final AppUpdateState state;
+  final VoidCallback onUpdate;
   final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
+    final release = state.availableRelease!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final progress = state.downloadProgress;
+    final progressText = progress != null
+        ? 'Descargando ${release.version.tag}... ${(progress * 100).round()}%'
+        : 'Descargando ${release.version.tag}...';
+    final hasRetryError =
+        state.errorMessage != null && !state.needsInstallPermission;
 
     return Container(
       key: const Key('app_update_banner'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: colors.primaryContainer,
         border: Border(
           bottom: BorderSide(color: colors.outlineVariant, width: 1),
         ),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.system_update_outlined, size: 18, color: colors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Nueva versión disponible: ${release.version.tag}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onPrimaryContainer,
-                fontWeight: FontWeight.w600,
+          Row(
+            children: [
+              Icon(
+                Icons.system_update_outlined,
+                size: 18,
+                color: colors.primary,
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  state.isDownloading
+                      ? progressText
+                      : 'Nueva versión disponible: ${release.version.tag}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            key: const Key('app_update_dismiss_button'),
-            onPressed: onDismiss,
-            child: const Text('Más tarde'),
+          if (state.isDownloading) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              key: const Key('app_update_progress_bar'),
+              value: progress,
+            ),
+          ],
+          if (state.errorMessage != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              state.errorMessage!,
+              key: const Key('app_update_error_text'),
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton(
+                key: const Key('app_update_dismiss_button'),
+                onPressed: state.isDownloading ? null : onDismiss,
+                child: const Text('Más tarde'),
+              ),
+              FilledButton(
+                key: const Key('app_update_install_button'),
+                onPressed: state.isDownloading ? null : onUpdate,
+                child: Text(hasRetryError ? 'Reintentar' : 'Actualizar'),
+              ),
+            ],
           ),
         ],
       ),

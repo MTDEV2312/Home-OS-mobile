@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -132,6 +133,36 @@ AppReleaseInfo? parseGitHubLatestRelease(Map<String, dynamic> json) {
   );
 }
 
+/// Error thrown during APK download, verification, or installer launch.
+class AppUpdateFailure implements Exception {
+  const AppUpdateFailure(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Extracts a lowercase 64-character SHA-256 hex digest from a `sha256sum` line.
+String? parseSha256Checksum(String? raw) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  final match = RegExp(
+    r'^([a-fA-F0-9]{64})(?:\s|$)',
+  ).firstMatch(trimmed);
+  return match?.group(1)?.toLowerCase();
+}
+
+class _DigestCollector implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
+}
+
 /// Contract for checking installed app version and latest Android release.
 abstract class AppUpdateGateway {
   bool get isAndroid;
@@ -139,6 +170,17 @@ abstract class AppUpdateGateway {
   Future<String?> getInstalledVersion();
 
   Future<AppReleaseInfo?> fetchLatestRelease();
+
+  Future<bool> canRequestPackageInstalls();
+
+  Future<void> openUnknownSourcesSettings();
+
+  Future<String> downloadAndVerifyApk({
+    required AppReleaseInfo release,
+    void Function(double? progress)? onProgress,
+  });
+
+  Future<void> installApk(String filePath);
 }
 
 /// Safe no-op default used in unrelated widget tests.
@@ -153,6 +195,23 @@ class EmptyAppUpdateGateway implements AppUpdateGateway {
 
   @override
   Future<AppReleaseInfo?> fetchLatestRelease() async => null;
+
+  @override
+  Future<bool> canRequestPackageInstalls() async => false;
+
+  @override
+  Future<void> openUnknownSourcesSettings() async {}
+
+  @override
+  Future<String> downloadAndVerifyApk({
+    required AppReleaseInfo release,
+    void Function(double? progress)? onProgress,
+  }) {
+    throw const AppUpdateFailure('Actualizaciones no disponibles.');
+  }
+
+  @override
+  Future<void> installApk(String filePath) async {}
 }
 
 /// Android implementation reading installed version via MethodChannel and querying GitHub Releases.
@@ -163,6 +222,7 @@ class GitHubAndroidUpdateGateway implements AppUpdateGateway {
     bool? isAndroidOverride,
     MethodChannel? methodChannel,
     HttpClient Function()? httpClientFactory,
+    this.cacheDirectoryProvider,
   }) : _isAndroid = isAndroidOverride,
        _methodChannel =
            methodChannel ?? const MethodChannel(appUpdateMethodChannelName),
@@ -173,6 +233,7 @@ class GitHubAndroidUpdateGateway implements AppUpdateGateway {
   final bool? _isAndroid;
   final MethodChannel _methodChannel;
   final HttpClient Function() _httpClientFactory;
+  final Future<Directory> Function()? cacheDirectoryProvider;
 
   @override
   bool get isAndroid =>
@@ -220,6 +281,187 @@ class GitHubAndroidUpdateGateway implements AppUpdateGateway {
       return null;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  @override
+  Future<bool> canRequestPackageInstalls() async {
+    if (!isAndroid) return false;
+    try {
+      final allowed = await _methodChannel.invokeMethod<bool>(
+        'canRequestPackageInstalls',
+      );
+      return allowed ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> openUnknownSourcesSettings() async {
+    if (!isAndroid) return;
+    try {
+      await _methodChannel.invokeMethod<void>('openUnknownSourcesSettings');
+    } on PlatformException {
+      throw const AppUpdateFailure(
+        'No se pudieron abrir los ajustes de instalación.',
+      );
+    } on MissingPluginException {
+      throw const AppUpdateFailure(
+        'No se pudieron abrir los ajustes de instalación.',
+      );
+    }
+  }
+
+  Future<Directory> _resolveCacheDirectory() async {
+    final override = cacheDirectoryProvider;
+    if (override != null) {
+      return override();
+    }
+    final path = await _methodChannel.invokeMethod<String>('getUpdateCacheDir');
+    if (path == null || path.trim().isEmpty) {
+      throw const AppUpdateFailure(
+        'No se pudo acceder al almacenamiento temporal.',
+      );
+    }
+    final dir = Directory(path);
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    return dir;
+  }
+
+  @override
+  Future<String> downloadAndVerifyApk({
+    required AppReleaseInfo release,
+    void Function(double? progress)? onProgress,
+  }) async {
+    final apkUrl = _httpsUrl(release.apkDownloadUrl);
+    if (apkUrl == null) {
+      throw const AppUpdateFailure('URL de descarga inválida.');
+    }
+
+    final cacheDir = await _resolveCacheDirectory();
+    final targetFile = File(
+      '${cacheDir.path}${Platform.pathSeparator}home-os-mobile-${release.version.tag}.apk',
+    );
+    final client = _httpClientFactory();
+    IOSink? fileSink;
+
+    try {
+      client.connectionTimeout = const Duration(seconds: 15);
+      final request = await client
+          .getUrl(Uri.parse(apkUrl))
+          .timeout(const Duration(seconds: 15));
+      request.headers.set(HttpHeaders.userAgentHeader, 'HomeOS-Mobile');
+      final response = await request
+          .close()
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != HttpStatus.ok) {
+        throw const AppUpdateFailure('No se pudo descargar la actualización.');
+      }
+
+      if (targetFile.existsSync()) {
+        targetFile.deleteSync();
+      }
+      fileSink = targetFile.openWrite();
+      final digestCollector = _DigestCollector();
+      final hashSink = sha256.startChunkedConversion(digestCollector);
+
+      final totalBytes = response.contentLength;
+      var receivedBytes = 0;
+
+      await for (final chunk in response.timeout(
+        const Duration(seconds: 60),
+      )) {
+        fileSink.add(chunk);
+        hashSink.add(chunk);
+        receivedBytes += chunk.length;
+        if (totalBytes > 0) {
+          onProgress?.call((receivedBytes / totalBytes).clamp(0.0, 1.0));
+        } else {
+          onProgress?.call(null);
+        }
+      }
+
+      hashSink.close();
+      await fileSink.flush();
+      await fileSink.close();
+      fileSink = null;
+
+      final shaUrl = release.sha256DownloadUrl;
+      if (shaUrl != null) {
+        final expectedHex = await _fetchExpectedSha256(client, shaUrl);
+        final actualHex = digestCollector.value?.toString().toLowerCase();
+        if (expectedHex == null || actualHex != expectedHex) {
+          if (targetFile.existsSync()) {
+            targetFile.deleteSync();
+          }
+          throw const AppUpdateFailure(
+            'El archivo descargado no pasó la verificación de seguridad.',
+          );
+        }
+      }
+
+      onProgress?.call(1.0);
+      return targetFile.path;
+    } on AppUpdateFailure {
+      await fileSink?.close();
+      if (targetFile.existsSync()) {
+        targetFile.deleteSync();
+      }
+      rethrow;
+    } catch (_) {
+      await fileSink?.close();
+      if (targetFile.existsSync()) {
+        targetFile.deleteSync();
+      }
+      throw const AppUpdateFailure('No se pudo descargar la actualización.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> _fetchExpectedSha256(HttpClient client, String rawUrl) async {
+    final safeUrl = _httpsUrl(rawUrl);
+    if (safeUrl == null) return null;
+    try {
+      final request = await client
+          .getUrl(Uri.parse(safeUrl))
+          .timeout(const Duration(seconds: 10));
+      request.headers.set(HttpHeaders.userAgentHeader, 'HomeOS-Mobile');
+      final response = await request
+          .close()
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != HttpStatus.ok) return null;
+      final body = await utf8.decoder
+          .bind(response)
+          .join()
+          .timeout(const Duration(seconds: 10));
+      return parseSha256Checksum(body);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> installApk(String filePath) async {
+    if (!isAndroid) return;
+    try {
+      await _methodChannel.invokeMethod<void>(
+        'installApk',
+        <String, Object>{'filePath': filePath},
+      );
+    } on PlatformException catch (error) {
+      throw AppUpdateFailure(
+        error.message ?? 'No se pudo abrir el instalador de Android.',
+      );
+    } on MissingPluginException {
+      throw const AppUpdateFailure(
+        'No se pudo abrir el instalador de Android.',
+      );
     }
   }
 }

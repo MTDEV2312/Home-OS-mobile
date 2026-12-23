@@ -131,4 +131,42 @@ void main() {
       expectPngSize('ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage-Dark@3x.png', 540, 540);
     },
   );
+
+  test(
+    'declares REQUEST_INSTALL_PACKAGES permission, dedicated AppUpdateFileProvider, and cache file paths XML for in-app APK updates',
+    () {
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
+      expect(
+        manifest,
+        contains('android.permission.REQUEST_INSTALL_PACKAGES'),
+      );
+      expect(manifest, contains('.AppUpdateFileProvider'));
+      expect(manifest, contains(r'${applicationId}.update_fileprovider'));
+      expect(manifest, contains('@xml/app_update_file_paths'));
+
+      final pathsFile = File(
+        'android/app/src/main/res/xml/app_update_file_paths.xml',
+      );
+      expect(pathsFile.existsSync(), isTrue);
+      final pathsXml = pathsFile.readAsStringSync();
+      expect(pathsXml, contains('<cache-path'));
+      expect(pathsXml, contains('path="updates/"'));
+
+      final providerFile = File(
+        'android/app/src/main/kotlin/com/example/home_os_mobile/AppUpdateFileProvider.kt',
+      );
+      expect(providerFile.existsSync(), isTrue);
+      expect(providerFile.readAsStringSync(), contains(': FileProvider()'));
+
+      final mainActivity = File(
+        'android/app/src/main/kotlin/com/example/home_os_mobile/MainActivity.kt',
+      ).readAsStringSync();
+      expect(mainActivity, contains('"getInstalledVersion"'));
+      expect(mainActivity, contains('"getUpdateCacheDir"'));
+      expect(mainActivity, contains('"canRequestPackageInstalls"'));
+      expect(mainActivity, contains('"openUnknownSourcesSettings"'));
+      expect(mainActivity, contains('"installApk"'));
+    },
+  );
 }
