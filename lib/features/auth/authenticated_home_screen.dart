@@ -5,6 +5,8 @@ import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_panel.dart';
+import 'package:home_os_mobile/features/tasks/task_detail_sheet.dart';
+import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Home dashboard displaying active household summary, metrics, tasks, and expenses.
@@ -362,34 +364,64 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
                       emptyMessage: 'No hay tareas pendientes.',
                       children: [
                         for (final task in dashboardState.pendingTasks)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    task.title,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w500,
+                          InkWell(
+                            key: Key('dashboard_task_open_detail_${task.id}'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => showTaskDetailSheet(
+                              context,
+                              initialTask: HouseholdTask(
+                                id: task.id,
+                                householdId: task.householdId,
+                                title: task.title,
+                                description: task.description,
+                                priority: task.priority,
+                                status: task.status,
+                                dueDate: task.dueDate,
+                                assignedTo: task.assignedTo,
+                                isRecurring: task.isRecurring,
+                                recurrenceRule: task.recurrenceRule,
+                                updatedAt: task.updatedAt,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 6,
+                                horizontal: 2,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      task.title,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.primaryContainer,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      task.priorityLabel,
+                                      style: theme.textTheme.labelSmall,
+                                    ),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: colors.primaryContainer,
-                                    borderRadius: BorderRadius.circular(4),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.chevron_right,
+                                    size: 18,
+                                    color: colors.onSurfaceVariant,
                                   ),
-                                  child: Text(
-                                    task.priorityLabel,
-                                    style: theme.textTheme.labelSmall,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                       ],

@@ -7,6 +7,7 @@ import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -660,4 +661,188 @@ void main() {
       ]);
     },
   );
+
+  testWidgets(
+    'opens task detail sheet from dashboard pending tasks card and toggles completion updating dashboard metrics',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = _MutableTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 't-1',
+              householdId: 'hh-1',
+              title: 'Revisar calefón',
+              description: 'Revisar piloto y presión de gas',
+              priority: 'HIGH',
+              status: 'PENDING',
+              dueDate: '2026-12-20',
+            ),
+          ],
+        },
+      );
+      final dashboardGateway = _TaskBackedDashboardGateway(taskGateway);
+      final connectivity = FakeConnectivityMonitor(online: true);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(dashboardGateway),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      final taskRow = find.byKey(const Key('dashboard_task_open_detail_t-1'));
+      await tester.ensureVisible(taskRow);
+      await tester.tap(taskRow);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('task_detail_sheet')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_title'))).data,
+        'Revisar calefón',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('task_detail_description')))
+            .data,
+        'Revisar piloto y presión de gas',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_status'))).data,
+        'Pendiente',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_priority'))).data,
+        'Alta',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_due_date'))).data,
+        '2026-12-20',
+      );
+
+      final toggleButton = find.byKey(
+        const Key('task_detail_toggle_status_button'),
+      );
+      await tester.ensureVisible(toggleButton);
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_status'))).data,
+        'Completada',
+      );
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('No hay tareas pendientes.'), findsOneWidget);
+    },
+  );
+}
+
+class _MutableTaskGateway extends EmptyTaskGateway {
+  _MutableTaskGateway({Map<String, List<HouseholdTask>> tasksByHousehold = const {}})
+    : _tasks = {
+        for (final entry in tasksByHousehold.entries)
+          entry.key: List.of(entry.value),
+      };
+
+  final Map<String, List<HouseholdTask>> _tasks;
+
+  @override
+  Future<List<HouseholdTask>> getTasks(String householdId) async {
+    return List.of(_tasks[householdId] ?? const []);
+  }
+
+  @override
+  Future<HouseholdTask> updateTaskStatus({
+    required String householdId,
+    required String taskId,
+    required String status,
+  }) async {
+    final list = _tasks[householdId]!;
+    final index = list.indexWhere((t) => t.id == taskId);
+    final updated = list[index].copyWith(status: status);
+    list[index] = updated;
+    return updated;
+  }
+}
+
+class _TaskBackedDashboardGateway implements DashboardGateway {
+  _TaskBackedDashboardGateway(this._tasks);
+
+  final _MutableTaskGateway _tasks;
+
+  @override
+  Future<DashboardSnapshot> fetchDashboard(String householdId) async {
+    final list = await _tasks.getTasks(householdId);
+    return DashboardSnapshot(
+      tasks: [
+        for (final t in list)
+          DashboardTask(
+            id: t.id,
+            householdId: t.householdId,
+            title: t.title,
+            description: t.description,
+            priority: t.priority,
+            status: t.status,
+            dueDate: t.dueDate,
+            assignedTo: t.assignedTo,
+            isRecurring: t.isRecurring,
+            recurrenceRule: t.recurrenceRule,
+          ),
+      ],
+    );
+  }
 }

@@ -5,6 +5,7 @@ import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_controller.dart';
+import 'package:home_os_mobile/features/tasks/task_detail_sheet.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -192,65 +193,43 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                               ),
                               const SizedBox(width: 4),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      task.title,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            decoration: task.isCompleted
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                          ),
+                                child: InkWell(
+                                  key: Key('task_open_detail_${task.id}'),
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () => showTaskDetailSheet(
+                                    context,
+                                    initialTask: task,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 2,
+                                      horizontal: 2,
                                     ),
-                                    if (hasMeta) ...[
-                                      const SizedBox(height: 4),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 2,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          if (dateText != null)
-                                            Text(
-                                              dateText,
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    color:
-                                                        colors.onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          if (assignee != null &&
-                                              assigneeName != null)
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                UserAvatar(
-                                                  name: assigneeName,
-                                                  email: assignee.email,
-                                                  avatarUrl: assigneeAvatarUrl,
-                                                  previewBytes:
-                                                      assigneePreviewBytes,
-                                                  radius: 9,
-                                                  backgroundColor:
-                                                      colors.primaryContainer,
-                                                  foregroundColor:
-                                                      colors.onPrimaryContainer,
-                                                  imageKey: Key(
-                                                    'task_assignee_avatar_memory_${task.id}',
-                                                  ),
-                                                  networkImageKey: Key(
-                                                    'task_assignee_avatar_network_${task.id}',
-                                                  ),
-                                                  initialsKey: Key(
-                                                    'task_assignee_avatar_initials_${task.id}',
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 4),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          task.title,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                                decoration: task.isCompleted
+                                                    ? TextDecoration.lineThrough
+                                                    : null,
+                                              ),
+                                        ),
+                                        if (hasMeta) ...[
+                                          const SizedBox(height: 4),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 2,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              if (dateText != null)
                                                 Text(
-                                                  assigneeName,
+                                                  dateText,
                                                   style: theme
                                                       .textTheme
                                                       .bodySmall
@@ -259,21 +238,64 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                                             .onSurfaceVariant,
                                                       ),
                                                 ),
-                                              ],
-                                            ),
-                                          if (recurrenceText != null)
-                                            Text(
-                                              recurrenceText,
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    color:
-                                                        colors.onSurfaceVariant,
-                                                  ),
-                                            ),
+                                              if (assignee != null &&
+                                                  assigneeName != null)
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    UserAvatar(
+                                                      name: assigneeName,
+                                                      email: assignee.email,
+                                                      avatarUrl:
+                                                          assigneeAvatarUrl,
+                                                      previewBytes:
+                                                          assigneePreviewBytes,
+                                                      radius: 9,
+                                                      backgroundColor: colors
+                                                          .primaryContainer,
+                                                      foregroundColor: colors
+                                                          .onPrimaryContainer,
+                                                      imageKey: Key(
+                                                        'task_assignee_avatar_memory_${task.id}',
+                                                      ),
+                                                      networkImageKey: Key(
+                                                        'task_assignee_avatar_network_${task.id}',
+                                                      ),
+                                                      initialsKey: Key(
+                                                        'task_assignee_avatar_initials_${task.id}',
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      assigneeName,
+                                                      style: theme
+                                                          .textTheme
+                                                          .bodySmall
+                                                          ?.copyWith(
+                                                            color: colors
+                                                                .onSurfaceVariant,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              if (recurrenceText != null)
+                                                Text(
+                                                  recurrenceText,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: colors
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                ),
+                                            ],
+                                          ),
                                         ],
-                                      ),
-                                    ],
-                                  ],
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -302,7 +324,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                 onPressed: () => showDialog<void>(
                                   context: context,
                                   builder: (_) =>
-                                      _TaskFormDialog(initialTask: task),
+                                      TaskFormDialog(initialTask: task),
                                 ),
                               ),
                               IconButton(
@@ -315,7 +337,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                 ),
                                 tooltip: 'Eliminar tarea',
                                 onPressed: () =>
-                                    _confirmDeleteTask(context, task),
+                                    confirmDeleteTaskDialog(context, ref, task),
                               ),
                             ],
                           ),
@@ -331,53 +353,58 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         key: const Key('add_task_button'),
         onPressed: () => showDialog<void>(
           context: context,
-          builder: (_) => const _TaskFormDialog(),
+          builder: (_) => const TaskFormDialog(),
         ),
         child: const Icon(Icons.add),
       ),
     );
   }
-
-  Future<void> _confirmDeleteTask(
-    BuildContext context,
-    HouseholdTask task,
-  ) {
-    final notifier = ref.read(tasksControllerProvider.notifier);
-    return showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Eliminar tarea'),
-        content: Text('¿Deseas eliminar "${task.title}"?'),
-        actions: [
-          TextButton(
-            key: const Key('cancel_delete_task_button'),
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            key: const Key('confirm_delete_task_button'),
-            onPressed: () async {
-              Navigator.of(dialogContext).pop();
-              await notifier.deleteTask(task);
-            },
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-class _TaskFormDialog extends ConsumerStatefulWidget {
-  const _TaskFormDialog({this.initialTask});
+/// Shows a confirmation dialog and deletes [task] when confirmed.
+Future<bool> confirmDeleteTaskDialog(
+  BuildContext context,
+  WidgetRef ref,
+  HouseholdTask task,
+) async {
+  final notifier = ref.read(tasksControllerProvider.notifier);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Eliminar tarea'),
+      content: Text('¿Deseas eliminar "${task.title}"?'),
+      actions: [
+        TextButton(
+          key: const Key('cancel_delete_task_button'),
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('confirm_delete_task_button'),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Eliminar'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) {
+    await notifier.deleteTask(task);
+    return true;
+  }
+  return false;
+}
+
+/// Dialog for creating or editing a household task.
+class TaskFormDialog extends ConsumerStatefulWidget {
+  const TaskFormDialog({super.key, this.initialTask});
 
   final HouseholdTask? initialTask;
 
   @override
-  ConsumerState<_TaskFormDialog> createState() => _TaskFormDialogState();
+  ConsumerState<TaskFormDialog> createState() => _TaskFormDialogState();
 }
 
-class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
+class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;

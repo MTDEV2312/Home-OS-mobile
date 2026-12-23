@@ -1798,6 +1798,373 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'opens task detail sheet when tapping a task showing description, status, priority, due date, assignee with avatar, recurrence, and empty-field fallbacks',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+      final pngBytes = <int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ];
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+        membersByHousehold: const {
+          'hh-1': [
+            HouseholdMemberDetails(
+              memberId: 'mem-2',
+              userId: 'user-2',
+              role: HouseholdRole.member,
+              name: 'Luis Gómez',
+              email: 'luis@test.invalid',
+              avatarUrl: 'https://cdn.example.invalid/luis.png',
+            ),
+          ],
+        },
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 't-full',
+              householdId: 'hh-1',
+              title: 'Revisar bomba de agua',
+              description:
+                  'Cambiar sello de goma y verificar presión en el tanque principal.',
+              priority: 'URGENT',
+              status: 'PENDING',
+              dueDate: '2026-12-20',
+              assignedTo: 'user-2',
+              isRecurring: true,
+              recurrenceRule: 'Mensual',
+            ),
+            HouseholdTask(
+              id: 't-empty',
+              householdId: 'hh-1',
+              title: 'Comprar pilas',
+              priority: 'LOW',
+              status: 'COMPLETED',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await HttpOverrides.runWithHttpOverrides(
+        () async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+                authGatewayProvider.overrideWithValue(authGateway),
+                householdGatewayProvider.overrideWithValue(householdGateway),
+                activeHouseholdStoreProvider.overrideWithValue(
+                  InMemoryActiveHouseholdStore('hh-1'),
+                ),
+                appDatabaseProvider.overrideWithValue(db),
+                dashboardGatewayProvider.overrideWithValue(
+                  FakeDashboardGateway(taskGateway: taskGateway),
+                ),
+                taskGatewayProvider.overrideWithValue(taskGateway),
+              ],
+              child: const HomeOsApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('open_tasks_button')));
+          await tester.pumpAndSettle();
+
+          // Task with all fields populated
+          await tester.tap(find.byKey(const Key('task_open_detail_t-full')));
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(const Key('task_detail_sheet')), findsOneWidget);
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_title')))
+                .data,
+            'Revisar bomba de agua',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_status')))
+                .data,
+            'Pendiente',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_priority')))
+                .data,
+            'Urgente',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_description')))
+                .data,
+            'Cambiar sello de goma y verificar presión en el tanque principal.',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_due_date')))
+                .data,
+            '2026-12-20',
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('task_detail_assignee')),
+              matching: find.text('Luis Gómez'),
+            ),
+            findsOneWidget,
+          );
+          final luisAvatar = tester.widget<Image>(
+            find.byKey(const Key('task_detail_assignee_avatar_network')),
+          );
+          expect(
+            (luisAvatar.image as NetworkImage).url,
+            'https://cdn.example.invalid/luis.png',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_recurrence')))
+                .data,
+            'Mensual',
+          );
+
+          await tester.tap(find.byIcon(Icons.close));
+          await tester.pumpAndSettle();
+
+          // Task with empty/missing optional fields
+          await tester.tap(find.byKey(const Key('task_open_detail_t-empty')));
+          await tester.pumpAndSettle();
+
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_title')))
+                .data,
+            'Comprar pilas',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_status')))
+                .data,
+            'Completada',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_priority')))
+                .data,
+            'Baja',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_description')))
+                .data,
+            'Sin descripción',
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_due_date')))
+                .data,
+            'Sin fecha límite',
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('task_detail_assignee')),
+              matching: find.text('Sin asignar'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('task_detail_recurrence')))
+                .data,
+            'Única vez',
+          );
+        },
+        _TasksFakeHttpOverrides(pngBytes),
+      );
+    },
+  );
+
+  testWidgets(
+    'toggles status, edits, and deletes a task with confirmation directly from the task detail sheet updating list and dashboard',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 't-1',
+              householdId: 'hh-1',
+              title: 'Arreglar grifo',
+              description: 'Cambiar empaque',
+              priority: 'MEDIUM',
+              status: 'PENDING',
+              dueDate: '2026-12-18',
+            ),
+          ],
+        },
+      );
+      addTearDown(authGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(taskGateway: taskGateway),
+            ),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_tasks_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('task_open_detail_t-1')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_status'))).data,
+        'Pendiente',
+      );
+
+      final toggleButton = find.byKey(
+        const Key('task_detail_toggle_status_button'),
+      );
+      await tester.ensureVisible(toggleButton);
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_status'))).data,
+        'Completada',
+      );
+      expect(find.text('Marcar como pendiente'), findsOneWidget);
+
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_status'))).data,
+        'Pendiente',
+      );
+
+      // Edit from detail sheet
+      final editButton = find.byKey(const Key('task_detail_edit_button'));
+      await tester.ensureVisible(editButton);
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Arreglar grifo cocina',
+      );
+      await tester.enterText(
+        find.byKey(const Key('task_description_field')),
+        'Cambiar empaque y teflón',
+      );
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('task_detail_title'))).data,
+        'Arreglar grifo cocina',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('task_detail_description')))
+            .data,
+        'Cambiar empaque y teflón',
+      );
+
+      // Cancel delete keeps sheet open
+      final deleteButton = find.byKey(const Key('task_detail_delete_button'));
+      await tester.ensureVisible(deleteButton);
+      await tester.tap(deleteButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cancel_delete_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('task_detail_sheet')), findsOneWidget);
+      expect(find.text('Arreglar grifo cocina'), findsWidgets);
+
+      // Confirm delete closes sheet and updates list & dashboard
+      await tester.tap(deleteButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_delete_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('task_detail_sheet')), findsNothing);
+      expect(find.text('Arreglar grifo cocina'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('metric_pending_tasks')),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class _TasksFakeHttpOverrides extends HttpOverrides {
