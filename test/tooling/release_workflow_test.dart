@@ -30,7 +30,8 @@ void main() {
       expect(workflow, contains("java-version: '17'"));
       expect(workflow, contains("flutter-version: '3.50.1'"));
       expect(workflow, contains("channel: 'stable'"));
-      expect(workflow, contains('platforms;android-37'));
+      expect(workflow, contains('platforms;android-37.0'));
+      expect(workflow, isNot(contains("packages: 'tools")));
 
       // Version bump CLI
       expect(workflow, contains('dart run tool/release_version.dart'));
