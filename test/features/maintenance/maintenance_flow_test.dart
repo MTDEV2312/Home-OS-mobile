@@ -509,7 +509,7 @@ void main() {
       );
       expect(maintenanceGateway.createAssetCalls, 0);
 
-      // Validation 2: invalid purchase date
+      // Validation 2 & 3: manual typing in purchase and warranty date fields is blocked
       await tester.ensureVisible(find.byKey(const Key('asset_name_field')));
       await tester.enterText(
         find.byKey(const Key('asset_name_field')),
@@ -522,25 +522,9 @@ void main() {
         find.byKey(const Key('asset_purchase_date_field')),
         '2026-02-30',
       );
-      await tester.ensureVisible(find.byKey(const Key('save_asset_button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('save_asset_button')));
-      await tester.pumpAndSettle();
+      expect(find.text('2026-02-30'), findsNothing);
 
-      expect(
-        tester.widget<Text>(find.byKey(const Key('asset_form_error'))).data,
-        contains('La fecha de compra'),
-      );
-      expect(maintenanceGateway.createAssetCalls, 0);
-
-      // Validation 3: invalid warranty date
-      await tester.ensureVisible(
-        find.byKey(const Key('asset_purchase_date_field')),
-      );
-      await tester.enterText(
-        find.byKey(const Key('asset_purchase_date_field')),
-        '2025-05-10',
-      );
       await tester.ensureVisible(
         find.byKey(const Key('asset_warranty_date_field')),
       );
@@ -548,15 +532,8 @@ void main() {
         find.byKey(const Key('asset_warranty_date_field')),
         '2028-13-01',
       );
-      await tester.ensureVisible(find.byKey(const Key('save_asset_button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('save_asset_button')));
-      await tester.pumpAndSettle();
-
-      expect(
-        tester.widget<Text>(find.byKey(const Key('asset_form_error'))).data,
-        contains('La fecha de garantía'),
-      );
+      expect(find.text('2028-13-01'), findsNothing);
       expect(maintenanceGateway.createAssetCalls, 0);
 
       // Valid submission
@@ -585,19 +562,15 @@ void main() {
         find.byKey(const Key('asset_location_field')),
         'Cocina',
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('asset_purchase_date_field')),
+      await _pickMaintenanceDate(
+        tester,
+        const Key('asset_purchase_date_field'),
+        '10',
       );
-      await tester.enterText(
-        find.byKey(const Key('asset_purchase_date_field')),
-        '2025-05-10',
-      );
-      await tester.ensureVisible(
-        find.byKey(const Key('asset_warranty_date_field')),
-      );
-      await tester.enterText(
-        find.byKey(const Key('asset_warranty_date_field')),
-        '2028-05-10',
+      await _pickMaintenanceDate(
+        tester,
+        const Key('asset_warranty_date_field'),
+        '28',
       );
       await tester.ensureVisible(
         find.byKey(const Key('asset_category_dropdown')),
@@ -659,8 +632,8 @@ void main() {
       expect(created.modelNumber, 'Samsung RT38');
       expect(created.serialNumber, 'SN-99');
       expect(created.location, 'Cocina');
-      expect(created.purchaseDate, '2025-05-10');
-      expect(created.warrantyExpiry, '2028-05-10');
+      expect(created.purchaseDate, '2026-12-10');
+      expect(created.warrantyExpiry, '2026-12-28');
       expect(created.createdBy, 'user-1');
 
       // Delete asset-1: cancel first, then confirm
@@ -1365,11 +1338,14 @@ void main() {
       final performedByField = tester.widget<TextField>(
         find.byKey(const Key('log_performed_by_field')),
       );
-      final serviceDateField = tester.widget<TextField>(
-        find.byKey(const Key('log_service_date_field')),
-      );
       expect(performedByField.controller?.text, 'Ana Terán');
-      expect(serviceDateField.controller?.text, '2026-12-20');
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('log_service_date_field')),
+          matching: find.text('2026-12-20'),
+        ),
+        findsOneWidget,
+      );
 
       // Validation 1: empty task
       await tester.ensureVisible(find.byKey(const Key('save_log_button')));
@@ -1402,7 +1378,7 @@ void main() {
       );
       expect(maintenanceGateway.createLogCalls, 0);
 
-      // Validation 3: invalid next service date
+      // Validation 3: manual typing in next service date is blocked
       await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
       await tester.enterText(find.byKey(const Key('log_cost_field')), '125.5');
       await tester.ensureVisible(
@@ -1412,15 +1388,9 @@ void main() {
         find.byKey(const Key('log_next_service_date_field')),
         '2027-02-30',
       );
-      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('save_log_button')));
       await tester.pumpAndSettle();
 
-      expect(
-        tester.widget<Text>(find.byKey(const Key('log_form_error'))).data,
-        contains('La fecha de próximo mantenimiento'),
-      );
+      expect(find.text('2027-02-30'), findsNothing);
       expect(maintenanceGateway.createLogCalls, 0);
 
       // Quick date shortcut '+6 meses' + valid submit
@@ -1429,10 +1399,13 @@ void main() {
       await tester.tap(find.byKey(const Key('log_suggest_6m')));
       await tester.pumpAndSettle();
 
-      final nextServiceField = tester.widget<TextField>(
-        find.byKey(const Key('log_next_service_date_field')),
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('log_next_service_date_field')),
+          matching: find.text('2027-06-20'),
+        ),
+        findsOneWidget,
       );
-      expect(nextServiceField.controller?.text, '2027-06-20');
 
       await tester.ensureVisible(find.byKey(const Key('log_notes_field')));
       await tester.enterText(
@@ -1627,12 +1600,10 @@ void main() {
       );
       await tester.ensureVisible(find.byKey(const Key('log_cost_field')));
       await tester.enterText(find.byKey(const Key('log_cost_field')), '95');
-      await tester.ensureVisible(
-        find.byKey(const Key('log_next_service_date_field')),
-      );
-      await tester.enterText(
-        find.byKey(const Key('log_next_service_date_field')),
-        '2027-01-05',
+      await _pickMaintenanceDate(
+        tester,
+        const Key('log_next_service_date_field'),
+        '25',
       );
       await tester.ensureVisible(find.byKey(const Key('save_log_button')));
       await tester.pumpAndSettle();
@@ -1659,7 +1630,7 @@ void main() {
       final editedLog = cachedLogs.firstWhere((l) => l.id == 'log-2');
       expect(editedLog.taskName, 'Limpieza profunda');
       expect(editedLog.cost, 95);
-      expect(editedLog.nextServiceDate, '2027-01-05');
+      expect(editedLog.nextServiceDate, '2027-06-25');
 
       // Delete log-2: cancel first, then confirm
       await tester.tap(find.byKey(const Key('maintenance_log_delete_log-2')));
@@ -2324,4 +2295,456 @@ void main() {
       expect(await db.getMaintenanceLogsForHousehold('hh-1'), hasLength(2));
     },
   );
+
+  testWidgets(
+    'creates maintenance asset with purchase and warranty dates chosen from Spanish calendar online and offline, blocking manual typing and allowing clear',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final maintenanceGateway = FakeMaintenanceGateway();
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openSecondaryModule(tester, 'open_maintenance_button');
+
+      // Online asset creation
+      await tester.tap(find.byKey(const Key('new_asset_button')));
+      await tester.pumpAndSettle();
+
+      final purchaseField = find.byKey(const Key('asset_purchase_date_field'));
+      final warrantyField = find.byKey(const Key('asset_warranty_date_field'));
+
+      await tester.ensureVisible(purchaseField);
+      await tester.pumpAndSettle();
+      await tester.enterText(purchaseField, '2026-02-30');
+      await tester.pumpAndSettle();
+      expect(find.text('2026-02-30'), findsNothing);
+
+      await tester.ensureVisible(warrantyField);
+      await tester.pumpAndSettle();
+      await tester.enterText(warrantyField, '2028-13-01');
+      await tester.pumpAndSettle();
+      expect(find.text('2028-13-01'), findsNothing);
+
+      await tester.ensureVisible(purchaseField);
+      await tester.pumpAndSettle();
+      await tester.tap(purchaseField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('diciembre', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.text('Cancelar')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: calendarDialog, matching: find.byIcon(Icons.edit)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('10')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: purchaseField, matching: find.text('2026-12-10')),
+        findsOneWidget,
+      );
+
+      await _pickMaintenanceDate(
+        tester,
+        const Key('asset_warranty_date_field'),
+        '28',
+      );
+      expect(
+        find.descendant(of: warrantyField, matching: find.text('2026-12-28')),
+        findsOneWidget,
+      );
+
+      final warrantyClear = find.byKey(
+        const Key('asset_warranty_date_clear_button'),
+      );
+      await tester.ensureVisible(warrantyClear);
+      await tester.pumpAndSettle();
+      await tester.tap(warrantyClear);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: warrantyField, matching: find.text('2026-12-28')),
+        findsNothing,
+      );
+
+      await _pickMaintenanceDate(
+        tester,
+        const Key('asset_warranty_date_field'),
+        '29',
+      );
+      expect(
+        find.descendant(of: warrantyField, matching: find.text('2026-12-29')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('asset_name_field')));
+      await tester.enterText(
+        find.byKey(const Key('asset_name_field')),
+        'Lavarropas',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createAssetCalls, 1);
+      final remoteOnline = (await maintenanceGateway.getMaintenanceData('hh-1'))
+          .assets
+          .firstWhere((a) => a.name == 'Lavarropas');
+      expect(remoteOnline.purchaseDate, '2026-12-10');
+      expect(remoteOnline.warrantyExpiry, '2026-12-29');
+      final cachedOnline = (await db.getAssetsForHousehold('hh-1')).firstWhere(
+        (a) => a.name == 'Lavarropas',
+      );
+      expect(cachedOnline.purchaseDate, '2026-12-10');
+      expect(cachedOnline.warrantyExpiry, '2026-12-29');
+
+      // Offline asset creation with cleared optional warranty
+      connectivity.setOnline(false);
+      await tester.tap(find.byKey(const Key('new_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('asset_name_field')),
+        'Microondas',
+      );
+      await _pickMaintenanceDate(
+        tester,
+        const Key('asset_purchase_date_field'),
+        '12',
+      );
+      await _pickMaintenanceDate(
+        tester,
+        const Key('asset_warranty_date_field'),
+        '15',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('asset_warranty_date_clear_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('asset_warranty_date_clear_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_asset_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createAssetCalls, 1);
+      final cachedOffline = (await db.getAssetsForHousehold('hh-1')).firstWhere(
+        (a) => a.name == 'Microondas',
+      );
+      expect(cachedOffline.purchaseDate, '2026-12-12');
+      expect(cachedOffline.warrantyExpiry, isNull);
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      final remoteOffline =
+          (await maintenanceGateway.getMaintenanceData('hh-1')).assets
+              .firstWhere((a) => a.name == 'Microondas');
+      expect(remoteOffline.purchaseDate, '2026-12-12');
+      expect(remoteOffline.warrantyExpiry, isNull);
+    },
+  );
+
+  testWidgets(
+    'creates and edits maintenance log dates from Spanish calendar with quick shortcuts and optional next service clear',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final maintenanceGateway = FakeMaintenanceGateway(
+        assetsByHousehold: const {
+          'hh-1': [
+            AssetModel(
+              id: 'asset-1',
+              householdId: 'hh-1',
+              name: 'Caldera',
+              category: AssetCategory.plumbing,
+            ),
+          ],
+        },
+      );
+      final connectivity = FakeConnectivityMonitor(online: true);
+
+      addTearDown(db.close);
+      addTearDown(authGateway.dispose);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            dashboardGatewayProvider.overrideWithValue(
+              const FakeDashboardGateway(),
+            ),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openSecondaryModule(tester, 'open_maintenance_button');
+
+      await tester.tap(find.byKey(const Key('maintenance_add_log_asset-1')));
+      await tester.pumpAndSettle();
+
+      final serviceField = find.byKey(const Key('log_service_date_field'));
+      final nextField = find.byKey(const Key('log_next_service_date_field'));
+
+      expect(
+        find.descendant(of: serviceField, matching: find.text('2026-12-20')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: serviceField, matching: find.byIcon(Icons.clear)),
+        findsNothing,
+      );
+
+      await tester.ensureVisible(serviceField);
+      await tester.pumpAndSettle();
+      await tester.enterText(serviceField, 'bad-date');
+      await tester.pumpAndSettle();
+      expect(find.text('bad-date'), findsNothing);
+
+      await tester.ensureVisible(nextField);
+      await tester.pumpAndSettle();
+      await tester.enterText(nextField, '2027-02-30');
+      await tester.pumpAndSettle();
+      expect(find.text('2027-02-30'), findsNothing);
+
+      await _pickMaintenanceDate(
+        tester,
+        const Key('log_service_date_field'),
+        '15',
+      );
+      expect(
+        find.descendant(of: serviceField, matching: find.text('2026-12-15')),
+        findsOneWidget,
+      );
+
+      final suggest3m = find.byKey(const Key('log_suggest_3m'));
+      await tester.ensureVisible(suggest3m);
+      await tester.pumpAndSettle();
+      await tester.tap(suggest3m);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: nextField, matching: find.text('2027-03-15')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(nextField);
+      await tester.pumpAndSettle();
+      await tester.tap(nextField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(RegExp('marzo', caseSensitive: false)),
+        ),
+        findsWidgets,
+      );
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('22')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: nextField, matching: find.text('2027-03-22')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('log_task_field')));
+      await tester.enterText(
+        find.byKey(const Key('log_task_field')),
+        'Purgar radiadores',
+      );
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.createLogCalls, 1);
+      final remoteCreated =
+          (await maintenanceGateway.getMaintenanceData('hh-1')).logs.firstWhere(
+            (l) => l.id == 'srv-log-1',
+          );
+      expect(remoteCreated.serviceDate, '2026-12-15');
+      expect(remoteCreated.nextServiceDate, '2027-03-22');
+      final cachedCreated = (await db.getMaintenanceLogsForHousehold('hh-1'))
+          .firstWhere((l) => l.id == 'srv-log-1');
+      expect(cachedCreated.serviceDate, '2026-12-15');
+      expect(cachedCreated.nextServiceDate, '2027-03-22');
+
+      // Edit log from history and clear optional next service date
+      await tester.tap(find.byKey(const Key('maintenance_history_asset-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('maintenance_log_edit_srv-log-1')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: serviceField, matching: find.text('2026-12-15')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: nextField, matching: find.text('2027-03-22')),
+        findsOneWidget,
+      );
+
+      final clearNext = find.byKey(
+        const Key('log_next_service_date_clear_button'),
+      );
+      await tester.ensureVisible(clearNext);
+      await tester.pumpAndSettle();
+      await tester.tap(clearNext);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save_log_button')));
+      await tester.pumpAndSettle();
+
+      expect(maintenanceGateway.updateLogCalls, 1);
+      final remoteCleared =
+          (await maintenanceGateway.getMaintenanceData('hh-1')).logs.firstWhere(
+            (l) => l.id == 'srv-log-1',
+          );
+      expect(remoteCleared.serviceDate, '2026-12-15');
+      expect(remoteCleared.nextServiceDate, isNull);
+      final cachedCleared = (await db.getMaintenanceLogsForHousehold('hh-1'))
+          .firstWhere((l) => l.id == 'srv-log-1');
+      expect(cachedCleared.serviceDate, '2026-12-15');
+      expect(cachedCleared.nextServiceDate, isNull);
+    },
+  );
+}
+
+Future<void> _pickMaintenanceDate(
+  WidgetTester tester,
+  Key fieldKey,
+  String day,
+) async {
+  final field = find.byKey(fieldKey);
+  await tester.ensureVisible(field);
+  await tester.pumpAndSettle();
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+  final calendarDialog = find.byType(DatePickerDialog);
+  await tester.tap(
+    find.descendant(of: calendarDialog, matching: find.text(day)),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(of: calendarDialog, matching: find.text('ACEPTAR')),
+  );
+  await tester.pumpAndSettle();
 }

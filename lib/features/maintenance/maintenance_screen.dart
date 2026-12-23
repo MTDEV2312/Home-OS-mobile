@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/date_picker_field.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_controller.dart';
@@ -201,6 +202,7 @@ class _MaintenanceScreenState extends ConsumerState<MaintenanceScreen> {
     await showDialog<void>(
       context: context,
       builder: (_) => _AssetFormDialog(
+        now: ref.read(clockProvider)(),
         onSubmit: (input) =>
             ref.read(maintenanceControllerProvider.notifier).createAsset(input),
       ),
@@ -247,8 +249,7 @@ class _MaintenanceScreenState extends ConsumerState<MaintenanceScreen> {
         ? user!.name!.trim()
         : (user?.email.trim() ?? '');
     final now = ref.read(clockProvider)();
-    final defaultServiceDate =
-        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final defaultServiceDate = formatIsoDate(now);
 
     await showDialog<void>(
       context: context,
@@ -257,6 +258,7 @@ class _MaintenanceScreenState extends ConsumerState<MaintenanceScreen> {
         initialLog: initialLog,
         defaultPerformedBy: defaultPerformedBy,
         defaultServiceDate: defaultServiceDate,
+        now: now,
         onSubmit: (input) => initialLog == null
             ? ref.read(maintenanceControllerProvider.notifier).createLog(input)
             : ref
@@ -515,8 +517,9 @@ class _AssetCard extends StatelessWidget {
 }
 
 class _AssetFormDialog extends StatefulWidget {
-  const _AssetFormDialog({required this.onSubmit});
+  const _AssetFormDialog({required this.now, required this.onSubmit});
 
+  final DateTime now;
   final Future<void> Function(CreateAssetInput input) onSubmit;
 
   @override
@@ -529,8 +532,8 @@ class _AssetFormDialogState extends State<_AssetFormDialog> {
   final _modelController = TextEditingController();
   final _serialController = TextEditingController();
   final _locationController = TextEditingController();
-  final _purchaseDateController = TextEditingController();
-  final _warrantyDateController = TextEditingController();
+  String? _purchaseDate;
+  String? _warrantyDate;
 
   AssetCategory _selectedCategory = AssetCategory.appliance;
   String? _error;
@@ -543,42 +546,13 @@ class _AssetFormDialogState extends State<_AssetFormDialog> {
     _modelController.dispose();
     _serialController.dispose();
     _locationController.dispose();
-    _purchaseDateController.dispose();
-    _warrantyDateController.dispose();
     super.dispose();
-  }
-
-  static bool _isValidIsoDate(String raw) {
-    final datePart = raw.split('T').first;
-    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(datePart);
-    if (match == null) return false;
-    final year = int.parse(match.group(1)!);
-    final month = int.parse(match.group(2)!);
-    final day = int.parse(match.group(3)!);
-    final parsed = DateTime(year, month, day);
-    return parsed.year == year && parsed.month == month && parsed.day == day;
   }
 
   Future<void> _submit() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _error = 'El nombre del activo es obligatorio');
-      return;
-    }
-
-    final purchaseDate = _purchaseDateController.text.trim();
-    if (purchaseDate.isNotEmpty && !_isValidIsoDate(purchaseDate)) {
-      setState(
-        () => _error = 'La fecha de compra debe usar formato AAAA-MM-DD',
-      );
-      return;
-    }
-
-    final warrantyDate = _warrantyDateController.text.trim();
-    if (warrantyDate.isNotEmpty && !_isValidIsoDate(warrantyDate)) {
-      setState(
-        () => _error = 'La fecha de garantía debe usar formato AAAA-MM-DD',
-      );
       return;
     }
 
@@ -600,8 +574,8 @@ class _AssetFormDialogState extends State<_AssetFormDialog> {
           modelNumber: combinedModel.isEmpty ? null : combinedModel,
           serialNumber: _serialController.text.trim(),
           location: _locationController.text.trim(),
-          purchaseDate: purchaseDate.isEmpty ? null : purchaseDate,
-          warrantyExpiry: warrantyDate.isEmpty ? null : warrantyDate,
+          purchaseDate: _purchaseDate,
+          warrantyExpiry: _warrantyDate,
         ),
       );
       if (mounted) {
@@ -702,30 +676,26 @@ class _AssetFormDialogState extends State<_AssetFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('asset_purchase_date_field'),
-                      controller: _purchaseDateController,
-                      decoration: const InputDecoration(
-                        labelText: 'Compra',
-                        hintText: 'AAAA-MM-DD',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('asset_warranty_date_field'),
-                      controller: _warrantyDateController,
-                      decoration: const InputDecoration(
-                        labelText: 'Garantía',
-                        hintText: 'AAAA-MM-DD',
-                      ),
-                    ),
-                  ),
-                ],
+              DatePickerField(
+                key: const Key('asset_purchase_date_field'),
+                clearButtonKey: const Key('asset_purchase_date_clear_button'),
+                labelText: 'Fecha de compra (opcional)',
+                value: _purchaseDate,
+                now: widget.now,
+                enabled: !_saving,
+                allowClear: true,
+                onChanged: (value) => setState(() => _purchaseDate = value),
+              ),
+              const SizedBox(height: 12),
+              DatePickerField(
+                key: const Key('asset_warranty_date_field'),
+                clearButtonKey: const Key('asset_warranty_date_clear_button'),
+                labelText: 'Garantía (opcional)',
+                value: _warrantyDate,
+                now: widget.now,
+                enabled: !_saving,
+                allowClear: true,
+                onChanged: (value) => setState(() => _warrantyDate = value),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -762,6 +732,7 @@ class _MaintenanceLogFormDialog extends StatefulWidget {
     this.initialLog,
     required this.defaultPerformedBy,
     required this.defaultServiceDate,
+    required this.now,
     required this.onSubmit,
   });
 
@@ -769,6 +740,7 @@ class _MaintenanceLogFormDialog extends StatefulWidget {
   final MaintenanceLogModel? initialLog;
   final String defaultPerformedBy;
   final String defaultServiceDate;
+  final DateTime now;
   final Future<void> Function(CreateMaintenanceLogInput input) onSubmit;
 
   @override
@@ -780,8 +752,8 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
   late final TextEditingController _taskController;
   late final TextEditingController _performedByController;
   late final TextEditingController _costController;
-  late final TextEditingController _serviceDateController;
-  late final TextEditingController _nextServiceDateController;
+  late String _serviceDate;
+  String? _nextServiceDate;
   late final TextEditingController _notesController;
 
   String? _error;
@@ -791,17 +763,6 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
     if (cost == null) return '';
     if (cost == cost.roundToDouble()) return '${cost.toInt()}';
     return cost.toString();
-  }
-
-  static bool _isValidIsoDate(String raw) {
-    final datePart = raw.split('T').first;
-    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(datePart);
-    if (match == null) return false;
-    final year = int.parse(match.group(1)!);
-    final month = int.parse(match.group(2)!);
-    final day = int.parse(match.group(3)!);
-    final parsed = DateTime(year, month, day);
-    return parsed.year == year && parsed.month == month && parsed.day == day;
   }
 
   @override
@@ -815,12 +776,12 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
           : widget.defaultPerformedBy,
     );
     _costController = TextEditingController(text: _formatCost(initial?.cost));
-    _serviceDateController = TextEditingController(
-      text: initial?.serviceDate?.split('T').first ?? widget.defaultServiceDate,
-    );
-    _nextServiceDateController = TextEditingController(
-      text: initial?.nextServiceDate?.split('T').first ?? '',
-    );
+    final rawService = initial?.serviceDate?.split('T').first.trim();
+    _serviceDate = (rawService != null && rawService.isNotEmpty)
+        ? rawService
+        : widget.defaultServiceDate;
+    final rawNext = initial?.nextServiceDate?.split('T').first.trim();
+    _nextServiceDate = (rawNext != null && rawNext.isNotEmpty) ? rawNext : null;
     _notesController = TextEditingController(text: initial?.notes ?? '');
   }
 
@@ -829,20 +790,18 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
     _taskController.dispose();
     _performedByController.dispose();
     _costController.dispose();
-    _serviceDateController.dispose();
-    _nextServiceDateController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
   void _applyShortcut(int months) {
-    final base = _serviceDateController.text.trim().isNotEmpty
-        ? _serviceDateController.text.trim()
+    final base = _serviceDate.trim().isNotEmpty
+        ? _serviceDate.trim()
         : widget.defaultServiceDate;
     final suggested = addMonthsToIsoDate(base, months);
     if (suggested.isNotEmpty) {
       setState(() {
-        _nextServiceDateController.text = suggested;
+        _nextServiceDate = suggested;
       });
     }
   }
@@ -864,23 +823,6 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
       }
     }
 
-    final serviceDate = _serviceDateController.text.trim();
-    if (serviceDate.isNotEmpty && !_isValidIsoDate(serviceDate)) {
-      setState(
-        () => _error = 'La fecha del servicio debe usar formato AAAA-MM-DD',
-      );
-      return;
-    }
-
-    final nextServiceDate = _nextServiceDateController.text.trim();
-    if (nextServiceDate.isNotEmpty && !_isValidIsoDate(nextServiceDate)) {
-      setState(
-        () => _error =
-            'La fecha de próximo mantenimiento debe usar formato AAAA-MM-DD',
-      );
-      return;
-    }
-
     setState(() {
       _error = null;
       _saving = true;
@@ -892,9 +834,9 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
           assetId: widget.assetId,
           taskName: taskName,
           performedBy: _performedByController.text.trim(),
-          serviceDate: serviceDate.isEmpty ? null : serviceDate,
+          serviceDate: _serviceDate.isEmpty ? null : _serviceDate,
           cost: parsedCost,
-          nextServiceDate: nextServiceDate.isEmpty ? null : nextServiceDate,
+          nextServiceDate: _nextServiceDate,
           notes: _notesController.text.trim(),
         ),
       );
@@ -964,22 +906,29 @@ class _MaintenanceLogFormDialogState extends State<_MaintenanceLogFormDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              TextField(
+              DatePickerField(
                 key: const Key('log_service_date_field'),
-                controller: _serviceDateController,
-                decoration: const InputDecoration(
-                  labelText: 'Fecha del servicio',
-                  hintText: 'AAAA-MM-DD',
-                ),
+                labelText: 'Fecha del servicio',
+                value: _serviceDate,
+                now: widget.now,
+                enabled: !_saving,
+                allowClear: false,
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _serviceDate = value);
+                  }
+                },
               ),
               const SizedBox(height: 12),
-              TextField(
+              DatePickerField(
                 key: const Key('log_next_service_date_field'),
-                controller: _nextServiceDateController,
-                decoration: const InputDecoration(
-                  labelText: 'Próximo mantenimiento (opcional)',
-                  hintText: 'AAAA-MM-DD',
-                ),
+                clearButtonKey: const Key('log_next_service_date_clear_button'),
+                labelText: 'Próximo mantenimiento (opcional)',
+                value: _nextServiceDate,
+                now: widget.now,
+                enabled: !_saving,
+                allowClear: true,
+                onChanged: (value) => setState(() => _nextServiceDate = value),
               ),
               const SizedBox(height: 8),
               Wrap(
