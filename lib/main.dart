@@ -298,6 +298,9 @@ class HomeOsApp extends ConsumerWidget {
     ref.watch(householdRealtimeCoordinatorProvider);
     return MaterialApp.router(
       title: 'HomeOS',
+      locale: const Locale('es'),
+      supportedLocales: const [Locale('es')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: lightTheme ?? AppTheme.light,
       darkTheme: darkTheme ?? AppTheme.dark,
       themeMode: themePreference.themeMode,

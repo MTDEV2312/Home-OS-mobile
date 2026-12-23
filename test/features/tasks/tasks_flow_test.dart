@@ -360,10 +360,7 @@ void main() {
         find.byKey(const Key('task_description_field')),
         'Tostado en grano',
       );
-      await tester.enterText(
-        find.byKey(const Key('task_due_date_field')),
-        '2026-12-17',
-      );
+      await _pickTaskDueDate(tester, '17');
       await tester.tap(find.byKey(const Key('task_priority_field')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Alta').last);
@@ -620,10 +617,7 @@ void main() {
         find.byKey(const Key('task_title_field')),
         'Comprar pan',
       );
-      await tester.enterText(
-        find.byKey(const Key('task_due_date_field')),
-        '2026-12-17',
-      );
+      await _pickTaskDueDate(tester, '17');
       await tester.tap(find.byKey(const Key('save_task_button')));
       await tester.pumpAndSettle();
 
@@ -777,10 +771,7 @@ void main() {
         find.byKey(const Key('task_title_field')),
         'Comprar pan',
       );
-      await tester.enterText(
-        find.byKey(const Key('task_due_date_field')),
-        '2026-12-17',
-      );
+      await _pickTaskDueDate(tester, '17');
       await tester.tap(find.byKey(const Key('save_task_button')));
       await tester.pumpAndSettle();
 
@@ -923,10 +914,7 @@ void main() {
         find.byKey(const Key('task_title_field')),
         'Limpiar filtro',
       );
-      await tester.enterText(
-        find.byKey(const Key('task_due_date_field')),
-        '2026-12-17',
-      );
+      await _pickTaskDueDate(tester, '17');
 
       final assigneeField = find.byKey(const Key('task_assignee_field'));
       await tester.ensureVisible(assigneeField);
@@ -1436,10 +1424,7 @@ void main() {
         find.byKey(const Key('task_title_field')),
         'Comprar leche',
       );
-      await tester.enterText(
-        find.byKey(const Key('task_due_date_field')),
-        '2026-12-17',
-      );
+      await _pickTaskDueDate(tester, '17');
       await tester.tap(find.byKey(const Key('save_task_button')));
       await tester.pumpAndSettle();
 
@@ -2256,6 +2241,306 @@ void main() {
       expect(assigneeText.overflow, TextOverflow.ellipsis);
     },
   );
+
+  testWidgets(
+    'creates task with due date selected from Spanish calendar online and offline',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final connectivity = FakeConnectivityMonitor(online: true);
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway();
+      addTearDown(() async {
+        connectivity.dispose();
+        await db.close();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(taskGateway: taskGateway),
+            ),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            appDatabaseProvider.overrideWithValue(db),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
+      await tester.pumpAndSettle();
+
+      // Online creation
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('task_due_date_field')),
+        '99/99/9999',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('99/99/9999'), findsNothing);
+
+      await tester.ensureVisible(find.byKey(const Key('task_due_date_field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('task_due_date_field')));
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('diciembre', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(find.text('ACEPTAR'), findsOneWidget);
+      expect(
+        find.descendant(of: calendarDialog, matching: find.byIcon(Icons.edit)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('22')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ACEPTAR'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2026-12-22'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Pagar luz',
+      );
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 1);
+      expect(find.text('Pagar luz'), findsOneWidget);
+      expect(find.text('2026-12-22'), findsOneWidget);
+      final onlineCached = (await db.getTasksForHousehold('hh-1')).firstWhere(
+        (t) => t.title == 'Pagar luz',
+      );
+      expect(onlineCached.dueDate, '2026-12-22');
+
+      // Offline creation and reconnect sync
+      connectivity.setOnline(false);
+      await tester.tap(find.byKey(const Key('add_task_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('task_title_field')),
+        'Sacar basura',
+      );
+      await _pickTaskDueDate(tester, '25');
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(taskGateway.createCalls, 1);
+      expect(
+        find.byKey(const Key('tasks_pending_sync_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('Sacar basura'), findsOneWidget);
+      expect(find.text('2026-12-25'), findsOneWidget);
+      final offlineCached = (await db.getTasksForHousehold('hh-1')).firstWhere(
+        (t) => t.title == 'Sacar basura',
+      );
+      expect(offlineCached.dueDate, '2026-12-25');
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      final remoteTasks = await taskGateway.getTasks('hh-1');
+      expect(
+        remoteTasks.firstWhere((t) => t.title == 'Sacar basura').dueDate,
+        '2026-12-25',
+      );
+    },
+  );
+
+  testWidgets(
+    'edits task due date from calendar preselected on existing date and clears it to save without due date',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      final authGateway = FakeAuthGateway(
+        initialUser: const AuthUser(
+          id: 'user-1',
+          email: 'ana@test.invalid',
+          name: 'Ana Terán',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-1',
+            ),
+            role: HouseholdRole.owner,
+          ),
+        ],
+      );
+      final taskGateway = FakeTaskGateway(
+        tasksByHousehold: const {
+          'hh-1': [
+            HouseholdTask(
+              id: 'task-1',
+              householdId: 'hh-1',
+              title: 'Revisar caldera',
+              priority: 'MEDIUM',
+              status: 'PENDING',
+              dueDate: '2026-08-10',
+            ),
+          ],
+        },
+      );
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            dashboardGatewayProvider.overrideWithValue(
+              FakeDashboardGateway(taskGateway: taskGateway),
+            ),
+            taskGatewayProvider.overrideWithValue(taskGateway),
+            appDatabaseProvider.overrideWithValue(db),
+            connectivityMonitorProvider.overrideWithValue(
+              FakeConnectivityMonitor(online: true),
+            ),
+            clockProvider.overrideWithValue(() => DateTime(2026, 12, 17)),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('nav_tab_tasks')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('task_edit_task-1')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('task_due_date_field')),
+          matching: find.text('2026-08-10'),
+        ),
+        findsOneWidget,
+      );
+
+      final dueDateField = find.byKey(const Key('task_due_date_field'));
+      await tester.ensureVisible(dueDateField);
+      await tester.pumpAndSettle();
+      await tester.tap(dueDateField);
+      await tester.pumpAndSettle();
+
+      final calendarDialog = find.byType(DatePickerDialog);
+      expect(calendarDialog, findsOneWidget);
+      expect(
+        find.descendant(
+          of: calendarDialog,
+          matching: find.textContaining(
+            RegExp('agosto', caseSensitive: false),
+          ),
+        ),
+        findsWidgets,
+      );
+
+      await tester.tap(
+        find.descendant(of: calendarDialog, matching: find.text('15')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ACEPTAR'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2026-08-15'), findsOneWidget);
+      expect((await taskGateway.getTasks('hh-1')).single.dueDate, '2026-08-15');
+      expect((await db.getTasksForHousehold('hh-1')).single.dueDate, '2026-08-15');
+
+      await tester.tap(find.byKey(const Key('task_edit_task-1')));
+      await tester.pumpAndSettle();
+
+      final clearButton = find.byKey(const Key('task_due_date_clear_button'));
+      await tester.ensureVisible(clearButton);
+      await tester.pumpAndSettle();
+      await tester.tap(clearButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save_task_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2026-08-15'), findsNothing);
+      expect((await taskGateway.getTasks('hh-1')).single.dueDate, isNull);
+      expect((await db.getTasksForHousehold('hh-1')).single.dueDate, isNull);
+
+      await tester.tap(find.byKey(const Key('task_open_detail_task-1')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('task_detail_due_date')))
+            .data,
+        'Sin fecha límite',
+      );
+    },
+  );
+}
+
+Future<void> _pickTaskDueDate(WidgetTester tester, String day) async {
+  final field = find.byKey(const Key('task_due_date_field'));
+  await tester.ensureVisible(field);
+  await tester.pumpAndSettle();
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+  final calendarDialog = find.byType(DatePickerDialog);
+  await tester.tap(
+    find.descendant(of: calendarDialog, matching: find.text(day)),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('ACEPTAR'));
+  await tester.pumpAndSettle();
 }
 
 class _TasksFakeHttpOverrides extends HttpOverrides {

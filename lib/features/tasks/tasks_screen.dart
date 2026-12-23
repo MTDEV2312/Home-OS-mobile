@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_os_mobile/core/widgets/date_picker_field.dart';
 import 'package:home_os_mobile/core/widgets/user_avatar.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/members/members_controller.dart';
@@ -413,7 +415,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
-  late final TextEditingController _dueDateController;
+  String? _dueDate;
   late String _priority;
   String? _assignedTo;
   late bool _isRecurring;
@@ -444,7 +446,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
     _descriptionController = TextEditingController(
       text: task?.description ?? '',
     );
-    _dueDateController = TextEditingController(text: task?.dateOnly ?? '');
+    _dueDate = task?.dateOnly;
     _priority = task?.priority ?? 'MEDIUM';
     _assignedTo = task?.assignedTo;
     _isRecurring = task?.isRecurring ?? false;
@@ -457,7 +459,6 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _dueDateController.dispose();
     super.dispose();
   }
 
@@ -470,12 +471,11 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
     });
 
     final desc = _descriptionController.text.trim();
-    final dueDate = _dueDateController.text.trim();
     final input = CreateTaskInput(
       title: _titleController.text.trim(),
       description: desc.isEmpty ? null : desc,
       priority: _priority,
-      dueDate: dueDate.isEmpty ? null : dueDate,
+      dueDate: _dueDate,
       assignedTo: _assignedTo,
       isRecurring: _isRecurring,
       recurrenceRule: _isRecurring ? _recurrenceRule : null,
@@ -559,12 +559,15 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                         },
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
+                DatePickerField(
                   key: const Key('task_due_date_field'),
-                  controller: _dueDateController,
-                  decoration: const InputDecoration(
-                    labelText: 'Fecha límite (AAAA-MM-DD)',
-                  ),
+                  clearButtonKey: const Key('task_due_date_clear_button'),
+                  labelText: 'Fecha límite',
+                  value: _dueDate,
+                  now: ref.watch(clockProvider)(),
+                  enabled: !_submitting,
+                  allowClear: true,
+                  onChanged: (value) => setState(() => _dueDate = value),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
