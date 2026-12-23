@@ -13,8 +13,9 @@ Flutter mobile port of HomeOS (web application), sharing its existing Supabase b
 - **Backend**: `supabase_flutter` (pass `publishableKey` in `Supabase.initialize`, not deprecated `anonKey`)
 - **Offline Cache & Sync**: `drift` (SQLite), `connectivity_plus`
 - **State & Routing**: `flutter_riverpod`, `go_router`
-- **Feature Packages**: `fl_chart` (reports), `qr_flutter` & `mobile_scanner` (household invites), `file_picker` & `image_picker` (documents & avatars), `printing` & `pdf` (report export), `flutter_local_notifications` (OS local notifications, no Firebase/FCM)
+- **Feature Packages**: `fl_chart` (reports), `qr_flutter` & `mobile_scanner` (household invites), `file_picker` (documents & avatars), `printing` & `pdf` (report export), `flutter_local_notifications` (OS local notifications, no Firebase/FCM)
 - **Branding (Icons & Splash)**: Official HomeOS vector logo (`Logo.tsx` / `logo.svg`) styled with HomeOS tokens (`#F5F4EF` / `#181817` light, `#151613` / `#F1F0E9` dark) for Android (adaptive + legacy launcher icons and Android 12+ splash) and iOS.
+- **Android Build & Release CI**: `compileSdk = 37` (`platforms;android-37.0`), core library desugaring (`desugar_jdk_libs:2.1.4`), conditional `android/key.properties` signing with debug fallback, production `AndroidManifest.xml` (`INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `POST_NOTIFICATIONS`, `allowBackup="false"`, `io.homeos.mobile://reset-password`), and `.github/workflows/release-apk.yml` (`Production` environment + `tool/release_version.dart`).
 
 ## Architectural Constraints (Expensive Decisions)
 - **Multi-tenant**: Multiple households per user, isolated by `household_id` and enforced via Supabase RLS.
@@ -27,6 +28,7 @@ Flutter mobile port of HomeOS (web application), sharing its existing Supabase b
 - `lib/core/config/env_config.dart` reads `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as compile-time constants with `const String.fromEnvironment(...)`.
 - Compile-time defines (`--dart-define` / `--dart-define-from-file`) embed values into the compiled binary. This is acceptable only for public Supabase client keys, because security is enforced by Auth + Postgres RLS.
 - Never include server secrets (`service_role`, `RESEND_API_KEY`, etc.) in the Flutter app.
+- Signing credentials (`android/key.properties`, `*.jks`, `*.keystore`) are gitignored and must never be committed; CI injects `SUPABASE_*` and optional `ANDROID_KEYSTORE_*` / `ANDROID_KEY_*` secrets from the `Production` GitHub environment.
 
 ## Design Tokens (Web Parity)
 - **Theme Modes**: Light, Dark, System.
