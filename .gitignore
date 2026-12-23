@@ -57,6 +57,11 @@ env.*.json
 config.json
 secrets.json
 
+# Android release signing
+android/key.properties
+*.jks
+*.keystore
+
 # Local machine & MCP configuration
 .mcp.json
 mcp_config.json

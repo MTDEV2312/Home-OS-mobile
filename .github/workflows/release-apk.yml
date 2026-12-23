@@ -1,0 +1,179 @@
+name: Release APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version bump mode
+        required: true
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!startsWith(github.event.head_commit.message, 'chore(release):') &&
+       !contains(github.event.head_commit.message, '[skip ci]'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'tools platform-tools platforms;android-37'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Collect commits and compute next version
+        id: version
+        shell: bash
+        env:
+          BUMP_MODE: ${{ inputs.bump || 'auto' }}
+        run: |
+          COMMITS_FILE="$RUNNER_TEMP/release-commits.txt"
+          LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [ -n "$LAST_TAG" ]; then
+            git log "${LAST_TAG}..HEAD" --format="%B%n---COMMIT---" > "$COMMITS_FILE"
+          else
+            git log HEAD --format="%B%n---COMMIT---" > "$COMMITS_FILE"
+          fi
+          dart run tool/release_version.dart \
+            --mode "$BUMP_MODE" \
+            --commits-file "$COMMITS_FILE" \
+            --write \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Run static analysis
+        if: steps.version.outputs.should_release == 'true'
+        run: flutter analyze
+
+      - name: Run tests
+        if: steps.version.outputs.should_release == 'true'
+        run: flutter test
+
+      - name: Validate Supabase secrets
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "Missing required secrets: SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY" >&2
+            exit 1
+          fi
+
+      - name: Decode Android release keystore (optional)
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+            {
+              printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+              printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+              printf 'keyAlias=%s\n' "$KEY_ALIAS"
+              printf 'storeFile=%s\n' "$RUNNER_TEMP/upload-keystore.jks"
+            } > android/key.properties
+            echo "Release keystore configured."
+          else
+            echo "Android keystore secrets not set; falling back to debug signing config."
+          fi
+
+      - name: Build Android release APK
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build apk --release \
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY"
+
+      - name: Package APK and SHA-256 checksum
+        if: steps.version.outputs.should_release == 'true'
+        id: artifact
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          APK_NAME="home-os-mobile-v${VERSION}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/${APK_NAME}"
+          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          echo "apk_path=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha_path=dist/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Commit version bump and push tag
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pubspec.yaml
+          git commit -m "chore(release): ${TAG} [skip ci]"
+          git tag -a "$TAG" -m "Release ${TAG}"
+          git push origin HEAD:main --follow-tags
+
+      - name: Publish GitHub Release
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          APK_PATH: ${{ steps.artifact.outputs.apk_path }}
+          SHA_PATH: ${{ steps.artifact.outputs.sha_path }}
+        run: |
+          gh release create "$TAG" "$APK_PATH" "$SHA_PATH" \
+            --title "HomeOS Mobile ${TAG}" \
+            --generate-notes
+
+      - name: Clean up signing files
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks" android/key.properties
