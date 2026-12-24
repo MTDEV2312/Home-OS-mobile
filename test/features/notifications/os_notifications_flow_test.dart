@@ -37,6 +37,12 @@ class FakeLocalNotificationsGateway implements LocalNotificationsGateway {
   }
 
   @override
+  Future<void> schedule(ScheduledOsNotificationRequest request) async {}
+
+  @override
+  Future<void> cancel(int id) async {}
+
+  @override
   Stream<NotificationTapPayload> get onNotificationTap => _tapController.stream;
 
   void simulateTap(NotificationTapPayload payload) {

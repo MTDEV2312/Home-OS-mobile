@@ -52,6 +52,23 @@ class OsNotificationRequest {
   final NotificationTapPayload payload;
 }
 
+/// Request payload passed to [LocalNotificationsGateway.schedule].
+class ScheduledOsNotificationRequest {
+  const ScheduledOsNotificationRequest({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.scheduledAt,
+    required this.payload,
+  });
+
+  final int id;
+  final String title;
+  final String body;
+  final DateTime scheduledAt;
+  final NotificationTapPayload payload;
+}
+
 /// Produces a deterministic positive 31-bit integer notification ID from [key].
 int stableOsNotificationId(String key) {
   var hash = 0x811c9dc5;
@@ -117,6 +134,12 @@ abstract interface class LocalNotificationsGateway {
   /// Shows a high-priority local notification banner/status-bar entry.
   Future<void> show(OsNotificationRequest request);
 
+  /// Schedules a high-priority local notification for [request.scheduledAt].
+  Future<void> schedule(ScheduledOsNotificationRequest request);
+
+  /// Cancels any pending or displayed local notification with [id].
+  Future<void> cancel(int id);
+
   /// Stream of tap payloads emitted when the user taps an OS notification.
   Stream<NotificationTapPayload> get onNotificationTap;
 }
@@ -130,6 +153,12 @@ class EmptyLocalNotificationsGateway implements LocalNotificationsGateway {
 
   @override
   Future<void> show(OsNotificationRequest request) async {}
+
+  @override
+  Future<void> schedule(ScheduledOsNotificationRequest request) async {}
+
+  @override
+  Future<void> cancel(int id) async {}
 
   @override
   Stream<NotificationTapPayload> get onNotificationTap => const Stream.empty();

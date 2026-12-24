@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 
 /// [LocalNotificationsGateway] backed by `flutter_local_notifications`.
 class FlutterLocalNotificationsGateway implements LocalNotificationsGateway {
@@ -14,6 +16,25 @@ class FlutterLocalNotificationsGateway implements LocalNotificationsGateway {
   static const _channelName = 'Alertas de HomeOS';
   static const _channelDescription =
       'Notificaciones importantes de tareas, gastos, mantenimiento y cambios en tu hogar.';
+
+  static const _notificationDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      _channelId,
+      _channelName,
+      channelDescription: _channelDescription,
+      importance: Importance.max,
+      priority: Priority.high,
+      icon: '@mipmap/ic_launcher',
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBanner: true,
+      presentList: true,
+      presentSound: true,
+      presentBadge: true,
+    ),
+  );
+  static bool _timeZonesInitialized = false;
 
   final FlutterLocalNotificationsPlugin _plugin;
   final StreamController<NotificationTapPayload> _tapController =
@@ -92,31 +113,35 @@ class FlutterLocalNotificationsGateway implements LocalNotificationsGateway {
 
   @override
   Future<void> show(OsNotificationRequest request) async {
-    const details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channelId,
-        _channelName,
-        channelDescription: _channelDescription,
-        importance: Importance.max,
-        priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
-      ),
-      iOS: DarwinNotificationDetails(
-        presentAlert: true,
-        presentBanner: true,
-        presentList: true,
-        presentSound: true,
-        presentBadge: true,
-      ),
-    );
-
     await _plugin.show(
       id: request.id,
       title: request.title,
       body: request.body,
-      notificationDetails: details,
+      notificationDetails: _notificationDetails,
       payload: request.payload.encode(),
     );
+  }
+
+  @override
+  Future<void> schedule(ScheduledOsNotificationRequest request) async {
+    if (!_timeZonesInitialized) {
+      tz_data.initializeTimeZones();
+      _timeZonesInitialized = true;
+    }
+    await _plugin.zonedSchedule(
+      id: request.id,
+      title: request.title,
+      body: request.body,
+      scheduledDate: tz.TZDateTime.from(request.scheduledAt.toUtc(), tz.UTC),
+      notificationDetails: _notificationDetails,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      payload: request.payload.encode(),
+    );
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    await _plugin.cancel(id: id);
   }
 
   void _emitPayload(String? raw) {

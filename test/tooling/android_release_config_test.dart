@@ -169,4 +169,31 @@ void main() {
       expect(mainActivity, contains('"installApk"'));
     },
   );
+
+  test(
+    'declares Android boot-completed permission and scheduled notification receivers in AndroidManifest.xml',
+    () {
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
+
+      expect(
+        manifest,
+        contains('android.permission.RECEIVE_BOOT_COMPLETED'),
+      );
+      expect(
+        manifest,
+        contains(
+          'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver',
+        ),
+      );
+      expect(
+        manifest,
+        contains(
+          'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver',
+        ),
+      );
+      expect(manifest, contains('android.intent.action.BOOT_COMPLETED'));
+      expect(manifest, contains('android.intent.action.MY_PACKAGE_REPLACED'));
+    },
+  );
 }

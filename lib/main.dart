@@ -37,6 +37,7 @@ import 'package:home_os_mobile/features/notifications/flutter_local_notification
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
+import 'package:home_os_mobile/features/notifications/task_reminder_coordinator.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_coordinator.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_gateway.dart';
 import 'package:home_os_mobile/features/realtime/supabase_household_realtime_gateway.dart';
@@ -140,21 +141,55 @@ class _RouterRefreshNotifier extends ChangeNotifier {
 /// Application router that guards routes based on auth and household state.
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
+  NotificationTapPayload? pendingTapPayload;
+  late final GoRouter router;
+
+  void tryConsumePendingTap() {
+    final payload = pendingTapPayload;
+    if (payload == null) return;
+    final isLoggedIn = ref.read(currentAuthUserProvider) != null;
+    if (!isLoggedIn) return;
+    if (ref.read(passwordRecoveryActiveProvider)) return;
+    final householdState = ref.read(householdControllerProvider);
+    if (householdState.isLoading || householdState.activeHousehold == null) {
+      return;
+    }
+
+    pendingTapPayload = null;
+    final notificationId = payload.notificationId;
+    if (notificationId != null) {
+      unawaited(
+        ref
+            .read(notificationsControllerProvider.notifier)
+            .markAsRead(notificationId),
+      );
+    }
+    router.go(payload.route);
+  }
 
   ref.listen<AuthUser?>(
     currentAuthUserProvider,
-    (_, _) => refreshNotifier.refresh(),
+    (_, _) {
+      refreshNotifier.refresh();
+      tryConsumePendingTap();
+    },
   );
   ref.listen<bool>(
     passwordRecoveryActiveProvider,
-    (_, _) => refreshNotifier.refresh(),
+    (_, _) {
+      refreshNotifier.refresh();
+      tryConsumePendingTap();
+    },
   );
   ref.listen<HouseholdState>(
     householdControllerProvider,
-    (_, _) => refreshNotifier.refresh(),
+    (_, _) {
+      refreshNotifier.refresh();
+      tryConsumePendingTap();
+    },
   );
 
-  final router = GoRouter(
+  router = GoRouter(
     initialLocation: '/',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
@@ -268,19 +303,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   final localNotifications = ref.watch(localNotificationsGatewayProvider);
   final tapSubscription = localNotifications.onNotificationTap.listen((payload) {
-    final isLoggedIn = ref.read(currentAuthUserProvider) != null;
-    if (!isLoggedIn) return;
-    final notificationId = payload.notificationId;
-    if (notificationId != null &&
-        ref.read(notificationsControllerProvider.exists)) {
-      unawaited(
-        ref
-            .read(notificationsControllerProvider.notifier)
-            .markAsRead(notificationId),
-      );
-    }
-    router.go(payload.route);
+    pendingTapPayload = payload;
+    tryConsumePendingTap();
   });
+  unawaited(localNotifications.initialize());
 
   ref.onDispose(() {
     tapSubscription.cancel();
@@ -303,6 +329,7 @@ class HomeOsApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final themePreference = ref.watch(themePreferenceProvider);
     ref.watch(householdRealtimeCoordinatorProvider);
+    ref.watch(taskReminderCoordinatorProvider);
     return MaterialApp.router(
       title: 'HomeOS',
       locale: const Locale('es'),

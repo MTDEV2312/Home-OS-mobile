@@ -28,6 +28,7 @@ class NotificationsController extends Notifier<NotificationsState> {
   String _userId = 'guest';
   String? _householdId;
   StoredNotificationsData _stored = const StoredNotificationsData();
+  final Set<String> _pendingReadIds = {};
 
   @override
   NotificationsState build() {
@@ -46,8 +47,13 @@ class NotificationsController extends Notifier<NotificationsState> {
     );
     final now = ref.watch(clockProvider)();
 
+    final nextUserId = user?.id ?? 'guest';
+    if (nextUserId != _userId || householdId != _householdId) {
+      _pendingReadIds.clear();
+    }
+
     _disposed = false;
-    _userId = user?.id ?? 'guest';
+    _userId = nextUserId;
     _householdId = householdId;
     final token = ++_loadToken;
     ref.onDispose(() => _disposed = true);
@@ -100,8 +106,37 @@ class NotificationsController extends Notifier<NotificationsState> {
     required DateTime now,
   }) async {
     final store = ref.read(notificationsStoreProvider);
-    final stored = await store.read(userId, householdId);
+    final rawStored = await store.read(userId, householdId);
     if (_disposed || token != _loadToken) return;
+
+    final promoted = promoteDueScheduledReminders(rawStored, now);
+    var stored = promoted.data;
+    var shouldSave = promoted.changed;
+
+    final pendingReads = Set<String>.of(_pendingReadIds);
+    if (pendingReads.isNotEmpty) {
+      final mergedReadIds = {...stored.readIds, ...pendingReads};
+      final updatedStoredItems = [
+        for (final item in stored.items)
+          pendingReads.contains(item.id) ? item.copyWith(read: true) : item,
+      ];
+      final addedNew = mergedReadIds.length != stored.readIds.length;
+      stored = stored.copyWith(
+        items: updatedStoredItems,
+        readIds: mergedReadIds,
+      );
+      if (addedNew) {
+        shouldSave = true;
+      }
+    }
+
+    if (shouldSave) {
+      await store.save(userId, householdId, stored);
+      if (_disposed || token != _loadToken) return;
+    }
+    if (pendingReads.isNotEmpty) {
+      _pendingReadIds.removeAll(pendingReads);
+    }
 
     final db = ref.read(appDatabaseProvider);
     final maintenanceAlerts = db != null
@@ -147,7 +182,10 @@ class NotificationsController extends Notifier<NotificationsState> {
 
     final pendingOs = [
       for (final item in merged)
-        if (!item.read && !stored.deliveredOsIds.contains(item.id)) item,
+        if (!item.read &&
+            !stored.deliveredOsIds.contains(item.id) &&
+            !stored.scheduledReminders.containsKey(item.id))
+          item,
     ];
     if (pendingOs.isEmpty) return;
 
@@ -173,12 +211,7 @@ class NotificationsController extends Notifier<NotificationsState> {
         nextDelivered.add(item.id);
       }
 
-      _stored = StoredNotificationsData(
-        items: _stored.items,
-        readIds: _stored.readIds,
-        dismissedIds: _stored.dismissedIds,
-        deliveredOsIds: nextDelivered,
-      );
+      _stored = _stored.copyWith(deliveredOsIds: nextDelivered);
       await store.save(userId, householdId, _stored);
     } catch (_) {
       // OS notification errors must not break in-app notification state.
@@ -222,16 +255,17 @@ class NotificationsController extends Notifier<NotificationsState> {
     final householdId = _householdId;
     if (householdId == null) return;
 
+    _pendingReadIds.add(id);
+    if (state.isLoading) return;
+
     final updatedReadIds = {..._stored.readIds, id};
     final updatedStoredItems = [
       for (final item in _stored.items)
         item.id == id ? item.copyWith(read: true) : item,
     ];
-    _stored = StoredNotificationsData(
+    _stored = _stored.copyWith(
       items: updatedStoredItems,
       readIds: updatedReadIds,
-      dismissedIds: _stored.dismissedIds,
-      deliveredOsIds: _stored.deliveredOsIds,
     );
 
     final updatedItems = [
@@ -243,6 +277,7 @@ class NotificationsController extends Notifier<NotificationsState> {
     await ref
         .read(notificationsStoreProvider)
         .save(_userId, householdId, _stored);
+    _pendingReadIds.remove(id);
   }
 
   /// Marks all visible notifications as read and persists the updated state.
@@ -257,11 +292,9 @@ class NotificationsController extends Notifier<NotificationsState> {
     final updatedStoredItems = [
       for (final item in _stored.items) item.copyWith(read: true),
     ];
-    _stored = StoredNotificationsData(
+    _stored = _stored.copyWith(
       items: updatedStoredItems,
       readIds: updatedReadIds,
-      dismissedIds: _stored.dismissedIds,
-      deliveredOsIds: _stored.deliveredOsIds,
     );
 
     final updatedItems = [
@@ -285,11 +318,10 @@ class NotificationsController extends Notifier<NotificationsState> {
       for (final item in _stored.items)
         if (item.id != id) item,
     ];
-    _stored = StoredNotificationsData(
+    _stored = _stored.copyWith(
       items: updatedStoredItems,
       readIds: updatedReadIds,
       dismissedIds: updatedDismissedIds,
-      deliveredOsIds: _stored.deliveredOsIds,
     );
 
     final updatedItems = [
@@ -313,11 +345,10 @@ class NotificationsController extends Notifier<NotificationsState> {
       for (final item in state.items) item.id,
       for (final item in _stored.items) item.id,
     };
-    _stored = StoredNotificationsData(
+    _stored = _stored.copyWith(
       items: const [],
       readIds: const {},
       dismissedIds: updatedDismissedIds,
-      deliveredOsIds: _stored.deliveredOsIds,
     );
     state = const NotificationsState(items: [], isLoading: false);
 

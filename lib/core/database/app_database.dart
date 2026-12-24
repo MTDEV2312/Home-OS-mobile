@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -427,6 +428,32 @@ class AppDatabase extends _$AppDatabase {
     return (select(
       cachedTasks,
     )..where((t) => t.householdId.equals(householdId))).get();
+  }
+
+  /// Watches cached tasks belonging to [householdId] for reactive updates.
+  Stream<List<CachedTask>> watchTasksForHousehold(String householdId) {
+    return Stream.multi((controller) {
+      var cancelled = false;
+      Future<void> emitCurrent() async {
+        final rows = await getTasksForHousehold(householdId);
+        if (!cancelled && !controller.isClosed) {
+          controller.add(rows);
+        }
+      }
+
+      unawaited(emitCurrent());
+      final sub = tableUpdates(TableUpdateQuery.onTable(cachedTasks)).listen((
+        _,
+      ) {
+        if (!cancelled) {
+          unawaited(emitCurrent());
+        }
+      });
+      controller.onCancel = () async {
+        cancelled = true;
+        await sub.cancel();
+      };
+    });
   }
 
   /// Returns cached expenses belonging to [householdId], newest first.

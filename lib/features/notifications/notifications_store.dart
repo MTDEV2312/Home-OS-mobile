@@ -101,6 +101,61 @@ class AppNotification {
   }
 }
 
+/// Metadata for an OS notification scheduled for future delivery.
+class ScheduledReminderRecord {
+  const ScheduledReminderRecord({
+    required this.osId,
+    required this.scheduledAt,
+    required this.title,
+    required this.dueDate,
+  });
+
+  final int osId;
+  final DateTime scheduledAt;
+  final String title;
+  final String dueDate;
+
+  bool matches({
+    required int osId,
+    required DateTime scheduledAt,
+    required String title,
+    required String dueDate,
+  }) {
+    return this.osId == osId &&
+        this.scheduledAt == scheduledAt &&
+        this.title == title &&
+        this.dueDate == dueDate;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'osId': osId,
+    'scheduledAt': scheduledAt.toIso8601String(),
+    'title': title,
+    'dueDate': dueDate,
+  };
+
+  static ScheduledReminderRecord? fromJson(Map<String, dynamic> json) {
+    final osId = json['osId'];
+    final rawTime = json['scheduledAt'];
+    final title = json['title'];
+    final dueDate = json['dueDate'];
+    if (osId is! int ||
+        rawTime is! String ||
+        title is! String ||
+        dueDate is! String) {
+      return null;
+    }
+    final parsed = DateTime.tryParse(rawTime);
+    if (parsed == null) return null;
+    return ScheduledReminderRecord(
+      osId: osId,
+      scheduledAt: parsed,
+      title: title,
+      dueDate: dueDate,
+    );
+  }
+}
+
 /// Persisted per-user, per-household notification state.
 class StoredNotificationsData {
   const StoredNotificationsData({
@@ -108,18 +163,40 @@ class StoredNotificationsData {
     this.readIds = const {},
     this.dismissedIds = const {},
     this.deliveredOsIds = const {},
+    this.scheduledReminders = const {},
   });
 
   final List<AppNotification> items;
   final Set<String> readIds;
   final Set<String> dismissedIds;
   final Set<String> deliveredOsIds;
+  final Map<String, ScheduledReminderRecord> scheduledReminders;
+
+  StoredNotificationsData copyWith({
+    List<AppNotification>? items,
+    Set<String>? readIds,
+    Set<String>? dismissedIds,
+    Set<String>? deliveredOsIds,
+    Map<String, ScheduledReminderRecord>? scheduledReminders,
+  }) {
+    return StoredNotificationsData(
+      items: items ?? this.items,
+      readIds: readIds ?? this.readIds,
+      dismissedIds: dismissedIds ?? this.dismissedIds,
+      deliveredOsIds: deliveredOsIds ?? this.deliveredOsIds,
+      scheduledReminders: scheduledReminders ?? this.scheduledReminders,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'items': [for (final item in items) item.toJson()],
     'readIds': readIds.toList(),
     'dismissedIds': dismissedIds.toList(),
     'deliveredOsIds': deliveredOsIds.toList(),
+    'scheduledReminders': {
+      for (final entry in scheduledReminders.entries)
+        entry.key: entry.value.toJson(),
+    },
   };
 
   factory StoredNotificationsData.fromJson(Map<String, dynamic> json) {
@@ -158,11 +235,30 @@ class StoredNotificationsData {
           if (id is String && id.isNotEmpty) id,
     };
 
+    final rawScheduled = json['scheduledReminders'];
+    final scheduledReminders = <String, ScheduledReminderRecord>{};
+    if (rawScheduled is Map) {
+      for (final entry in rawScheduled.entries) {
+        final key = entry.key;
+        final val = entry.value;
+        if (key is! String || key.isEmpty) continue;
+        final map = val is Map<String, dynamic>
+            ? val
+            : (val is Map ? Map<String, dynamic>.from(val) : null);
+        if (map == null) continue;
+        final record = ScheduledReminderRecord.fromJson(map);
+        if (record != null) {
+          scheduledReminders[key] = record;
+        }
+      }
+    }
+
     return StoredNotificationsData(
       items: items,
       readIds: readIds,
       dismissedIds: dismissedIds,
       deliveredOsIds: deliveredOsIds,
+      scheduledReminders: scheduledReminders,
     );
   }
 }
@@ -216,6 +312,7 @@ class InMemoryNotificationsStore implements NotificationsStore {
       readIds: Set.of(data.readIds),
       dismissedIds: Set.of(data.dismissedIds),
       deliveredOsIds: Set.of(data.deliveredOsIds),
+      scheduledReminders: Map.of(data.scheduledReminders),
     );
   }
 }
@@ -271,6 +368,40 @@ class SharedPreferencesNotificationsStore implements NotificationsStore {
 final notificationsStoreProvider = Provider<NotificationsStore>(
   (ref) => InMemoryNotificationsStore(),
 );
+
+/// Moves scheduled reminders whose trigger time has passed into `deliveredOsIds`.
+({StoredNotificationsData data, bool changed}) promoteDueScheduledReminders(
+  StoredNotificationsData data,
+  DateTime now,
+) {
+  if (data.scheduledReminders.isEmpty) {
+    return (data: data, changed: false);
+  }
+
+  final nextScheduled = <String, ScheduledReminderRecord>{};
+  final nextDelivered = Set<String>.of(data.deliveredOsIds);
+  var changed = false;
+
+  for (final entry in data.scheduledReminders.entries) {
+    if (!entry.value.scheduledAt.isAfter(now)) {
+      nextDelivered.add(entry.key);
+      changed = true;
+    } else {
+      nextScheduled[entry.key] = entry.value;
+    }
+  }
+
+  if (!changed) {
+    return (data: data, changed: false);
+  }
+  return (
+    data: data.copyWith(
+      deliveredOsIds: nextDelivered,
+      scheduledReminders: nextScheduled,
+    ),
+    changed: true,
+  );
+}
 
 /// Returns whether a [category] is enabled under [preferences].
 bool isNotificationCategoryEnabled(
