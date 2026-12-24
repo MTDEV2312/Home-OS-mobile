@@ -456,6 +456,51 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  /// Watches cached tasks, assets, and maintenance logs for [householdId].
+  Stream<
+    ({
+      List<CachedTask> tasks,
+      List<CachedAsset> assets,
+      List<CachedMaintenanceLog> maintenanceLogs,
+    })
+  >
+  watchLocalReminderSnapshot(String householdId) {
+    return Stream.multi((controller) {
+      var cancelled = false;
+      Future<void> emitCurrent() async {
+        final tasks = await getTasksForHousehold(householdId);
+        final assets = await getAssetsForHousehold(householdId);
+        final maintenanceLogs = await getMaintenanceLogsForHousehold(
+          householdId,
+        );
+        if (!cancelled && !controller.isClosed) {
+          controller.add((
+            tasks: tasks,
+            assets: assets,
+            maintenanceLogs: maintenanceLogs,
+          ));
+        }
+      }
+
+      unawaited(emitCurrent());
+      final sub = tableUpdates(
+        TableUpdateQuery.onAllTables([
+          cachedTasks,
+          cachedAssets,
+          cachedMaintenanceLogs,
+        ]),
+      ).listen((_) {
+        if (!cancelled) {
+          unawaited(emitCurrent());
+        }
+      });
+      controller.onCancel = () async {
+        cancelled = true;
+        await sub.cancel();
+      };
+    });
+  }
+
   /// Returns cached expenses belonging to [householdId], newest first.
   Future<List<CachedExpense>> getExpensesForHousehold(String householdId) {
     return (select(cachedExpenses)

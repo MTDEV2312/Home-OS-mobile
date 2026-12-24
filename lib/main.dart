@@ -35,9 +35,9 @@ import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway
 import 'package:home_os_mobile/features/members/members_screen.dart';
 import 'package:home_os_mobile/features/notifications/flutter_local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
+import 'package:home_os_mobile/features/notifications/local_reminder_coordinator.dart';
 import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
-import 'package:home_os_mobile/features/notifications/task_reminder_coordinator.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_coordinator.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_gateway.dart';
 import 'package:home_os_mobile/features/realtime/supabase_household_realtime_gateway.dart';
@@ -329,7 +329,7 @@ class HomeOsApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final themePreference = ref.watch(themePreferenceProvider);
     ref.watch(householdRealtimeCoordinatorProvider);
-    ref.watch(taskReminderCoordinatorProvider);
+    ref.watch(localReminderCoordinatorProvider);
     return MaterialApp.router(
       title: 'HomeOS',
       locale: const Locale('es'),

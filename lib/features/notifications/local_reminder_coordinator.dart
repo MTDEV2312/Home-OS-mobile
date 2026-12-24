@@ -7,11 +7,18 @@ import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
 
-/// Watches cached household tasks and reconciles scheduled overdue OS reminders.
-class TaskReminderCoordinator extends Notifier<void> {
+/// Watches cached household tasks and maintenance records to reconcile scheduled overdue OS reminders.
+class LocalReminderCoordinator extends Notifier<void> {
   bool _disposed = false;
   int _activationToken = 0;
-  StreamSubscription<List<CachedTask>>? _tasksSub;
+  StreamSubscription<
+    ({
+      List<CachedTask> tasks,
+      List<CachedAsset> assets,
+      List<CachedMaintenanceLog> maintenanceLogs,
+    })
+  >?
+  _snapshotSub;
   Future<void> _reconcileChain = Future.value();
 
   @override
@@ -30,8 +37,8 @@ class TaskReminderCoordinator extends Notifier<void> {
 
     ref.onDispose(() {
       _disposed = true;
-      _tasksSub?.cancel();
-      _tasksSub = null;
+      _snapshotSub?.cancel();
+      _snapshotSub = null;
     });
 
     if (user == null || householdId == null || db == null) {
@@ -39,13 +46,17 @@ class TaskReminderCoordinator extends Notifier<void> {
     }
 
     final userId = user.id;
-    _tasksSub = db.watchTasksForHousehold(householdId).listen((tasks) {
+    _snapshotSub = db.watchLocalReminderSnapshot(householdId).listen((
+      snapshot,
+    ) {
       _reconcileChain = _reconcileChain.then(
         (_) => _reconcile(
           token: token,
           userId: userId,
           householdId: householdId,
-          tasks: tasks,
+          tasks: snapshot.tasks,
+          assets: snapshot.assets,
+          maintenanceLogs: snapshot.maintenanceLogs,
           now: clock(),
         ),
       );
@@ -57,6 +68,8 @@ class TaskReminderCoordinator extends Notifier<void> {
     required String userId,
     required String householdId,
     required List<CachedTask> tasks,
+    required List<CachedAsset> assets,
+    required List<CachedMaintenanceLog> maintenanceLogs,
     required DateTime now,
   }) async {
     if (_disposed || token != _activationToken) return;
@@ -66,11 +79,29 @@ class TaskReminderCoordinator extends Notifier<void> {
     final stored = await store.read(userId, householdId);
     if (_disposed || token != _activationToken) return;
 
-    final desired = _buildDesiredReminders(householdId, tasks, now);
-    final pendingNotifIds = {
+    final activeMaintenance = extractActiveMaintenanceAlerts(
+      assets: [for (final asset in assets) (id: asset.id, name: asset.name)],
+      logs: [
+        for (final log in maintenanceLogs)
+          (
+            assetId: log.assetId,
+            serviceDate: log.serviceDate,
+            nextServiceDate: log.nextServiceDate,
+          ),
+      ],
+    );
+    final desired = _buildDesiredReminders(
+      householdId,
+      tasks,
+      activeMaintenance,
+      now,
+    );
+    final activeNotifIds = {
       for (final task in tasks)
         if (task.status.toUpperCase() != 'COMPLETED')
           'task_overdue_${task.id}',
+      for (final alert in activeMaintenance)
+        'maintenance_overdue_${alert.assetId}_${alert.nextServiceDate}',
     };
     final nextScheduled = Map<String, ScheduledReminderRecord>.of(
       stored.scheduledReminders,
@@ -88,7 +119,7 @@ class TaskReminderCoordinator extends Notifier<void> {
 
     for (final entry in stored.scheduledReminders.entries) {
       if (!desired.containsKey(entry.key)) {
-        if (pendingNotifIds.contains(entry.key) &&
+        if (activeNotifIds.contains(entry.key) &&
             !entry.value.scheduledAt.isAfter(now)) {
           promotedIds.add(entry.key);
           nextScheduled.remove(entry.key);
@@ -161,6 +192,7 @@ class TaskReminderCoordinator extends Notifier<void> {
   _buildDesiredReminders(
     String householdId,
     List<CachedTask> tasks,
+    List<MaintenanceAlertInput> activeMaintenance,
     DateTime now,
   ) {
     final desired =
@@ -188,6 +220,25 @@ class TaskReminderCoordinator extends Notifier<void> {
       desired[notifId] = (dueOnly, req);
     }
 
+    for (final alert in activeMaintenance) {
+      final dateOnly = alert.nextServiceDate;
+      final scheduledAt = _parseNextDayNineAm(dateOnly);
+      if (scheduledAt == null || !scheduledAt.isAfter(now)) continue;
+
+      final notifId = 'maintenance_overdue_${alert.assetId}_$dateOnly';
+      final req = ScheduledOsNotificationRequest(
+        id: stableOsNotificationId('${householdId}_$notifId'),
+        title: 'Mantenimiento vencido: ${alert.assetName}',
+        body: 'Servicio pendiente desde $dateOnly.',
+        scheduledAt: scheduledAt,
+        payload: NotificationTapPayload(
+          route: '/maintenance',
+          notificationId: notifId,
+        ),
+      );
+      desired[notifId] = (dateOnly, req);
+    }
+
     return desired;
   }
 
@@ -202,8 +253,8 @@ class TaskReminderCoordinator extends Notifier<void> {
   }
 }
 
-/// Provides the lifecycle-scoped overdue task reminder coordinator.
-final taskReminderCoordinatorProvider =
-    NotifierProvider<TaskReminderCoordinator, void>(
-      TaskReminderCoordinator.new,
+/// Provides the lifecycle-scoped local overdue reminder coordinator.
+final localReminderCoordinatorProvider =
+    NotifierProvider<LocalReminderCoordinator, void>(
+      LocalReminderCoordinator.new,
     );

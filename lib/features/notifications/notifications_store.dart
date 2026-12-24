@@ -369,6 +369,66 @@ final notificationsStoreProvider = Provider<NotificationsStore>(
   (ref) => InMemoryNotificationsStore(),
 );
 
+/// Extracts one active overdue/scheduled [MaintenanceAlertInput] per asset.
+///
+/// A `nextServiceDate` is active only when no log for the same asset has a
+/// `serviceDate` on or after that date.
+List<MaintenanceAlertInput> extractActiveMaintenanceAlerts({
+  required Iterable<({String id, String name})> assets,
+  required Iterable<
+    ({String assetId, String? serviceDate, String? nextServiceDate})
+  >
+  logs,
+}) {
+  final logsByAsset =
+      <String, List<({String? serviceDate, String? nextServiceDate})>>{};
+  for (final log in logs) {
+    final serviceOnly = _normalizeDateOnly(log.serviceDate);
+    final nextOnly = _normalizeDateOnly(log.nextServiceDate);
+    logsByAsset.putIfAbsent(log.assetId, () => []).add((
+      serviceDate: serviceOnly,
+      nextServiceDate: nextOnly,
+    ));
+  }
+
+  final result = <MaintenanceAlertInput>[];
+  for (final asset in assets) {
+    final assetLogs = logsByAsset[asset.id];
+    if (assetLogs == null || assetLogs.isEmpty) continue;
+
+    final activeNextDates = <String>[];
+    for (final log in assetLogs) {
+      final targetNext = log.nextServiceDate;
+      if (targetNext == null) continue;
+      final isCovered = assetLogs.any(
+        (other) =>
+            other.serviceDate != null &&
+            other.serviceDate!.compareTo(targetNext) >= 0,
+      );
+      if (!isCovered) {
+        activeNextDates.add(targetNext);
+      }
+    }
+    if (activeNextDates.isEmpty) continue;
+    activeNextDates.sort();
+    result.add(
+      MaintenanceAlertInput(
+        assetId: asset.id,
+        assetName: asset.name,
+        nextServiceDate: activeNextDates.first,
+      ),
+    );
+  }
+  return result;
+}
+
+String? _normalizeDateOnly(String? raw) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  final dateOnly = trimmed.split('T').first;
+  return dateOnly.isEmpty ? null : dateOnly;
+}
+
 /// Moves scheduled reminders whose trigger time has passed into `deliveredOsIds`.
 ({StoredNotificationsData data, bool changed}) promoteDueScheduledReminders(
   StoredNotificationsData data,

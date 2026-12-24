@@ -225,29 +225,17 @@ class NotificationsController extends Notifier<NotificationsState> {
     final assets = await db.getAssetsForHousehold(householdId);
     if (assets.isEmpty) return const [];
     final logs = await db.getMaintenanceLogsForHousehold(householdId);
-    final latestNextByAsset = <String, String>{};
-    for (final log in logs) {
-      if (latestNextByAsset.containsKey(log.assetId)) continue;
-      final nextDate = log.nextServiceDate?.trim();
-      if (nextDate != null && nextDate.isNotEmpty) {
-        latestNextByAsset[log.assetId] = nextDate;
-      }
-    }
-
-    final result = <MaintenanceAlertInput>[];
-    for (final asset in assets) {
-      final nextDate = latestNextByAsset[asset.id];
-      if (nextDate != null && nextDate.isNotEmpty) {
-        result.add(
-          MaintenanceAlertInput(
-            assetId: asset.id,
-            assetName: asset.name,
-            nextServiceDate: nextDate,
+    return extractActiveMaintenanceAlerts(
+      assets: [for (final asset in assets) (id: asset.id, name: asset.name)],
+      logs: [
+        for (final log in logs)
+          (
+            assetId: log.assetId,
+            serviceDate: log.serviceDate,
+            nextServiceDate: log.nextServiceDate,
           ),
-        );
-      }
-    }
-    return result;
+      ],
+    );
   }
 
   /// Marks a single notification as read and persists the updated state.
