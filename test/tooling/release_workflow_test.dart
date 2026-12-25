@@ -166,4 +166,25 @@ void main() {
       }
     },
   );
+
+  test(
+    'decodes optional Firebase google-services.json secret and cleans it up in release APK workflow',
+    () {
+      final workflow = File(
+        '.github/workflows/release-apk.yml',
+      ).readAsStringSync();
+
+      expect(
+        workflow,
+        contains('secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64'),
+      );
+      expect(workflow, contains('android/app/google-services.json'));
+
+      final cleanupIndex = workflow.indexOf('Clean up signing files');
+      expect(cleanupIndex, greaterThan(-1));
+      final cleanupSection = workflow.substring(cleanupIndex);
+      expect(cleanupSection, contains('if: always()'));
+      expect(cleanupSection, contains('android/app/google-services.json'));
+    },
+  );
 }

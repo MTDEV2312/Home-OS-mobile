@@ -62,6 +62,10 @@ android/key.properties
 *.jks
 *.keystore
 
+# Firebase client configuration
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+
 # Local machine & MCP configuration
 .mcp.json
 mcp_config.json

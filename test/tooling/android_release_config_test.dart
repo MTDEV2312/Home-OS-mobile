@@ -196,4 +196,37 @@ void main() {
       expect(manifest, contains('android.intent.action.MY_PACKAGE_REPLACED'));
     },
   );
+
+  test(
+    'configures conditional Google Services plugin in Android Gradle, FCM default notification channel in AndroidManifest.xml, and gitignores google-services.json',
+    () {
+      final settingsGradle = File(
+        'android/settings.gradle.kts',
+      ).readAsStringSync();
+      final appGradle = File(
+        'android/app/build.gradle.kts',
+      ).readAsStringSync();
+      final manifest = File(
+        'android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
+      final gitignore = File('.gitignore').readAsStringSync();
+
+      expect(
+        settingsGradle,
+        contains('id("com.google.gms.google-services")'),
+      );
+      expect(settingsGradle, contains('apply false'));
+      expect(appGradle, contains('file("google-services.json").exists()'));
+      expect(
+        appGradle,
+        contains('apply(plugin = "com.google.gms.google-services")'),
+      );
+      expect(
+        manifest,
+        contains('com.google.firebase.messaging.default_notification_channel_id'),
+      );
+      expect(manifest, contains('homeos_alerts_high'));
+      expect(gitignore, contains('android/app/google-services.json'));
+    },
+  );
 }
