@@ -82,6 +82,83 @@ export function buildNotificationForEvent(
     }
   }
 
+  if (event.table === 'shopping_lists') {
+    const record = event.record ?? {};
+    const rawName = typeof record.name === 'string' ? record.name.trim() : '';
+    const listName =
+      rawName.length > 0 ? rawName : 'Se creó una nueva lista de compras.';
+    const listId = typeof record.id === 'string' ? record.id : '';
+    const data: Record<string, string> = {
+      route: '/shopping',
+      householdId: event.household_id,
+      module: 'shopping',
+      event: event.event,
+    };
+    if (listId.length > 0) {
+      data.entityId = listId;
+    }
+
+    if (event.event === 'INSERT') {
+      return {
+        title: 'Nueva lista de compras',
+        body: listName,
+        data,
+      };
+    }
+
+    if (event.event === 'UPDATE') {
+      return {
+        title: 'Lista de compras actualizada',
+        body: rawName.length > 0 ? rawName : 'Se actualizó una lista de compras.',
+        data,
+      };
+    }
+  }
+
+  if (event.table === 'shopping_list_items') {
+    const record = event.record ?? {};
+    const oldRecord = event.old_record ?? {};
+    const rawName =
+      typeof record.item_name === 'string' ? record.item_name.trim() : '';
+    const baseName = rawName.length > 0 ? rawName : 'Artículo de compra';
+    const rawQty =
+      typeof record.quantity === 'string' ? record.quantity.trim() : '';
+    const itemLabel = rawQty.length > 0 ? `${baseName} (${rawQty})` : baseName;
+    const itemId = typeof record.id === 'string' ? record.id : '';
+    const data: Record<string, string> = {
+      route: '/shopping',
+      householdId: event.household_id,
+      module: 'shopping',
+      event: event.event,
+    };
+    if (itemId.length > 0) {
+      data.entityId = itemId;
+    }
+
+    if (event.event === 'INSERT') {
+      return {
+        title: 'Nuevo artículo en compras',
+        body: itemLabel,
+        data,
+      };
+    }
+
+    if (event.event === 'UPDATE') {
+      if (record.is_purchased === true && oldRecord.is_purchased !== true) {
+        return {
+          title: 'Artículo comprado',
+          body: itemLabel,
+          data,
+        };
+      }
+      return {
+        title: 'Lista de compras actualizada',
+        body: itemLabel,
+        data,
+      };
+    }
+  }
+
   return null;
 }
 
