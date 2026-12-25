@@ -10,6 +10,7 @@ import 'package:home_os_mobile/features/notifications/local_notifications_gatewa
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
 import 'package:home_os_mobile/features/notifications/remote_push_gateway.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
+import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:home_os_mobile/main.dart';
 import 'package:material_ui/material_ui.dart';
@@ -109,6 +110,77 @@ class _FakeTaskGateway implements TaskGateway {
   Future<void> deleteTask({
     required String householdId,
     required String taskId,
+  }) => throw UnimplementedError();
+}
+
+class _FakeShoppingGateway implements ShoppingGateway {
+  _FakeShoppingGateway({
+    List<ShoppingListModel> initialLists = const [],
+    List<ShoppingItemModel> initialItems = const [],
+  }) : _lists = List.of(initialLists),
+       _items = List.of(initialItems);
+
+  final List<ShoppingListModel> _lists;
+  final List<ShoppingItemModel> _items;
+
+  void addRemoteItem(ShoppingItemModel item) {
+    _items.add(item);
+  }
+
+  @override
+  Future<ShoppingData> getShoppingData(String householdId) async {
+    return ShoppingData(
+      lists: _lists.where((l) => l.householdId == householdId).toList(),
+      items: _items.where((i) => i.householdId == householdId).toList(),
+    );
+  }
+
+  @override
+  Future<ShoppingListModel> createShoppingList({
+    required String householdId,
+    required String name,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ShoppingListModel> updateShoppingList({
+    required String householdId,
+    required String listId,
+    String? name,
+    bool? isArchived,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteShoppingList({
+    required String householdId,
+    required String listId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ShoppingItemModel> addShoppingItem({
+    required String householdId,
+    required String listId,
+    required String addedBy,
+    required CreateShoppingItemInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ShoppingItemModel> updateItemPurchased({
+    required String householdId,
+    required String itemId,
+    required bool isPurchased,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ShoppingItemModel> updateShoppingItem({
+    required String householdId,
+    required String itemId,
+    required CreateShoppingItemInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteShoppingItem({
+    required String householdId,
+    required String itemId,
   }) => throw UnimplementedError();
 }
 
@@ -324,6 +396,114 @@ void main() {
 
       expect(find.byKey(const Key('tasks_screen')), findsOneWidget);
       expect(find.text('Arreglar canilla'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'navigates directly to the Shopping screen and refreshes shopping lists and items when the app cold-launches or resumes from tapping a remote shopping push notification',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: null,
+        signedInUser: const AuthUser(
+          id: 'user-b',
+          email: 'bruno@test.invalid',
+          name: 'Bruno Paz',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-b',
+            ),
+            role: HouseholdRole.member,
+          ),
+        ],
+      );
+      final shoppingGateway = _FakeShoppingGateway(
+        initialLists: const [
+          ShoppingListModel(
+            id: 'list-1',
+            householdId: 'hh-1',
+            name: 'Supermercado',
+          ),
+        ],
+        initialItems: const [
+          ShoppingItemModel(
+            id: 'item-1',
+            listId: 'list-1',
+            householdId: 'hh-1',
+            itemName: 'Leche',
+            quantity: '2 litros',
+          ),
+        ],
+      );
+      final pushGateway = _FakeRemotePushGateway(
+        permissionGranted: true,
+        initialToken: 'fcm-user-b',
+        initialTapPayload: const NotificationTapPayload(route: '/shopping'),
+      );
+      final tokenGateway = _FakeDeviceTokenGateway();
+      addTearDown(authGateway.dispose);
+      addTearDown(pushGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            shoppingGatewayProvider.overrideWithValue(shoppingGateway),
+            notificationsStoreProvider.overrideWithValue(
+              InMemoryNotificationsStore(),
+            ),
+            settingsPreferencesStoreProvider.overrideWithValue(
+              InMemorySettingsPreferencesStore(),
+            ),
+            remotePushGatewayProvider.overrideWithValue(pushGateway),
+            deviceTokenGatewayProvider.overrideWithValue(tokenGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pump();
+
+      // Part A: Cold launch tap waits for async session restore then opens /shopping.
+      await authGateway.signIn(email: 'bruno@test.invalid', password: 'secret');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shopping_screen')), findsOneWidget);
+      expect(find.text('Leche'), findsOneWidget);
+
+      // Part B: Resume from background tap navigates to /shopping and refreshes items.
+      await tester.tap(find.byKey(const Key('nav_tab_home')));
+      await tester.pumpAndSettle();
+
+      shoppingGateway.addRemoteItem(
+        const ShoppingItemModel(
+          id: 'item-2',
+          listId: 'list-1',
+          householdId: 'hh-1',
+          itemName: 'Pan integral',
+          quantity: '1 paquete',
+        ),
+      );
+      pushGateway.emitMessageOpenedApp(
+        const NotificationTapPayload(route: '/shopping'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shopping_screen')), findsOneWidget);
+      expect(find.text('Pan integral'), findsOneWidget);
     },
   );
 }

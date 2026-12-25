@@ -50,6 +50,7 @@ import 'package:home_os_mobile/features/settings/settings_controller.dart';
 import 'package:home_os_mobile/features/settings/settings_gateway.dart';
 import 'package:home_os_mobile/features/settings/settings_screen.dart';
 import 'package:home_os_mobile/features/settings/supabase_settings_gateway.dart';
+import 'package:home_os_mobile/features/shopping/shopping_controller.dart';
 import 'package:home_os_mobile/features/shopping/shopping_gateway.dart';
 import 'package:home_os_mobile/features/shopping/shopping_screen.dart';
 import 'package:home_os_mobile/features/shopping/supabase_shopping_gateway.dart';
@@ -149,6 +150,19 @@ class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
 }
 
+void _refreshModuleForRoute(Ref ref, String route) {
+  switch (route) {
+    case '/tasks':
+      if (ref.read(tasksControllerProvider.exists)) {
+        unawaited(ref.read(tasksControllerProvider.notifier).refresh());
+      }
+    case '/shopping':
+      if (ref.read(shoppingControllerProvider.exists)) {
+        unawaited(ref.read(shoppingControllerProvider.notifier).refresh());
+      }
+  }
+}
+
 /// Application router that guards routes based on auth and household state.
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
@@ -175,9 +189,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             .markAsRead(notificationId),
       );
     }
-    if (payload.route == '/tasks' && ref.read(tasksControllerProvider.exists)) {
-      unawaited(ref.read(tasksControllerProvider.notifier).refresh());
-    }
+    _refreshModuleForRoute(ref, payload.route);
     router.go(payload.route);
   }
 
