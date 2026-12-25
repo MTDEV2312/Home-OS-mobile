@@ -33,11 +33,15 @@ import 'package:home_os_mobile/features/maintenance/maintenance_gateway.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
 import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
 import 'package:home_os_mobile/features/members/members_screen.dart';
+import 'package:home_os_mobile/features/notifications/firebase_remote_push_gateway.dart';
 import 'package:home_os_mobile/features/notifications/flutter_local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/local_reminder_coordinator.dart';
 import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
+import 'package:home_os_mobile/features/notifications/remote_push_coordinator.dart';
+import 'package:home_os_mobile/features/notifications/remote_push_gateway.dart';
+import 'package:home_os_mobile/features/notifications/supabase_device_token_gateway.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_coordinator.dart';
 import 'package:home_os_mobile/features/realtime/household_realtime_gateway.dart';
 import 'package:home_os_mobile/features/realtime/supabase_household_realtime_gateway.dart';
@@ -51,6 +55,7 @@ import 'package:home_os_mobile/features/shopping/shopping_screen.dart';
 import 'package:home_os_mobile/features/shopping/supabase_shopping_gateway.dart';
 import 'package:home_os_mobile/features/tasks/supabase_task_gateway.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
+import 'package:home_os_mobile/features/tasks/tasks_controller.dart';
 import 'package:home_os_mobile/features/tasks/tasks_screen.dart';
 import 'package:home_os_mobile/features/updates/app_update_gateway.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,6 +92,12 @@ Future<void> main() async {
         ),
         localNotificationsGatewayProvider.overrideWithValue(
           FlutterLocalNotificationsGateway(),
+        ),
+        remotePushGatewayProvider.overrideWithValue(
+          FirebaseRemotePushGateway(),
+        ),
+        deviceTokenGatewayProvider.overrideWithValue(
+          SupabaseDeviceTokenGateway(Supabase.instance.client),
         ),
         settingsGatewayProvider.overrideWithValue(
           SupabaseSettingsGateway(Supabase.instance.client),
@@ -163,6 +174,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             .read(notificationsControllerProvider.notifier)
             .markAsRead(notificationId),
       );
+    }
+    if (payload.route == '/tasks' && ref.read(tasksControllerProvider.exists)) {
+      unawaited(ref.read(tasksControllerProvider.notifier).refresh());
     }
     router.go(payload.route);
   }
@@ -308,8 +322,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   });
   unawaited(localNotifications.initialize());
 
+  final remotePush = ref.watch(remotePushGatewayProvider);
+  final remoteTapSubscription = remotePush.onMessageOpenedApp.listen((payload) {
+    pendingTapPayload = payload;
+    tryConsumePendingTap();
+  });
+  unawaited(
+    remotePush.getInitialTapPayload().then((payload) {
+      if (payload != null) {
+        pendingTapPayload = payload;
+        tryConsumePendingTap();
+      }
+    }),
+  );
+
   ref.onDispose(() {
     tapSubscription.cancel();
+    remoteTapSubscription.cancel();
     router.dispose();
     refreshNotifier.dispose();
   });
@@ -330,6 +359,7 @@ class HomeOsApp extends ConsumerWidget {
     final themePreference = ref.watch(themePreferenceProvider);
     ref.watch(householdRealtimeCoordinatorProvider);
     ref.watch(localReminderCoordinatorProvider);
+    ref.watch(remotePushCoordinatorProvider);
     return MaterialApp.router(
       title: 'HomeOS',
       locale: const Locale('es'),
