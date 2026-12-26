@@ -28,8 +28,8 @@ void main() {
       expect(workflow, contains('concurrency:'));
       expect(workflow, contains('cancel-in-progress: false'));
 
-      // Provisioning: Java 17, Flutter 3.50.1 stable, Android SDK API 37
-      expect(workflow, contains("java-version: '17'"));
+      // Provisioning: Java 21, Flutter 3.50.1 stable, Android SDK API 37
+      expect(workflow, contains("java-version: '21'"));
       expect(workflow, contains("flutter-version: '3.50.1'"));
       expect(workflow, contains("channel: 'stable'"));
       expect(workflow, contains('platforms;android-37.0'));
