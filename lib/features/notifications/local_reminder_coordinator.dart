@@ -6,6 +6,8 @@ import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
+import 'package:home_os_mobile/features/settings/settings_controller.dart';
+import 'package:home_os_mobile/features/settings/settings_gateway.dart';
 
 /// Watches cached household tasks and maintenance records to reconcile scheduled overdue OS reminders.
 class LocalReminderCoordinator extends Notifier<void> {
@@ -31,6 +33,12 @@ class LocalReminderCoordinator extends Notifier<void> {
     );
     final db = ref.watch(appDatabaseProvider);
     final clock = ref.watch(clockProvider);
+    final preferences = ref.watch(
+      settingsControllerProvider.select((s) => s.notifications),
+    );
+    final settingsLoading = ref.watch(
+      settingsControllerProvider.select((s) => s.isLoading),
+    );
 
     _disposed = false;
     final token = ++_activationToken;
@@ -41,7 +49,7 @@ class LocalReminderCoordinator extends Notifier<void> {
       _snapshotSub = null;
     });
 
-    if (user == null || householdId == null || db == null) {
+    if (user == null || householdId == null || db == null || settingsLoading) {
       return;
     }
 
@@ -57,6 +65,7 @@ class LocalReminderCoordinator extends Notifier<void> {
           tasks: snapshot.tasks,
           assets: snapshot.assets,
           maintenanceLogs: snapshot.maintenanceLogs,
+          preferences: preferences,
           now: clock(),
         ),
       );
@@ -70,6 +79,7 @@ class LocalReminderCoordinator extends Notifier<void> {
     required List<CachedTask> tasks,
     required List<CachedAsset> assets,
     required List<CachedMaintenanceLog> maintenanceLogs,
+    required NotificationPreferences preferences,
     required DateTime now,
   }) async {
     if (_disposed || token != _activationToken) return;
@@ -94,6 +104,7 @@ class LocalReminderCoordinator extends Notifier<void> {
       householdId,
       tasks,
       activeMaintenance,
+      preferences,
       now,
     );
     final activeNotifIds = {
@@ -193,50 +204,55 @@ class LocalReminderCoordinator extends Notifier<void> {
     String householdId,
     List<CachedTask> tasks,
     List<MaintenanceAlertInput> activeMaintenance,
+    NotificationPreferences preferences,
     DateTime now,
   ) {
     final desired =
         <String, (String dueDate, ScheduledOsNotificationRequest req)>{};
 
-    for (final task in tasks) {
-      if (task.status.toUpperCase() == 'COMPLETED') continue;
-      final rawDue = task.dueDate?.trim();
-      if (rawDue == null || rawDue.isEmpty) continue;
-      final dueOnly = rawDue.split('T').first;
-      final scheduledAt = _parseNextDayNineAm(dueOnly);
-      if (scheduledAt == null || !scheduledAt.isAfter(now)) continue;
+    if (preferences.tasks) {
+      for (final task in tasks) {
+        if (task.status.toUpperCase() == 'COMPLETED') continue;
+        final rawDue = task.dueDate?.trim();
+        if (rawDue == null || rawDue.isEmpty) continue;
+        final dueOnly = rawDue.split('T').first;
+        final scheduledAt = _parseNextDayNineAm(dueOnly);
+        if (scheduledAt == null || !scheduledAt.isAfter(now)) continue;
 
-      final notifId = 'task_overdue_${task.id}';
-      final req = ScheduledOsNotificationRequest(
-        id: stableOsNotificationId('${householdId}_$notifId'),
-        title: 'Tarea vencida: ${task.title}',
-        body: 'Venció el $dueOnly.',
-        scheduledAt: scheduledAt,
-        payload: NotificationTapPayload(
-          route: '/tasks',
-          notificationId: notifId,
-        ),
-      );
-      desired[notifId] = (dueOnly, req);
+        final notifId = 'task_overdue_${task.id}';
+        final req = ScheduledOsNotificationRequest(
+          id: stableOsNotificationId('${householdId}_$notifId'),
+          title: 'Tarea vencida: ${task.title}',
+          body: 'Venció el $dueOnly.',
+          scheduledAt: scheduledAt,
+          payload: NotificationTapPayload(
+            route: '/tasks',
+            notificationId: notifId,
+          ),
+        );
+        desired[notifId] = (dueOnly, req);
+      }
     }
 
-    for (final alert in activeMaintenance) {
-      final dateOnly = alert.nextServiceDate;
-      final scheduledAt = _parseNextDayNineAm(dateOnly);
-      if (scheduledAt == null || !scheduledAt.isAfter(now)) continue;
+    if (preferences.maintenance) {
+      for (final alert in activeMaintenance) {
+        final dateOnly = alert.nextServiceDate;
+        final scheduledAt = _parseNextDayNineAm(dateOnly);
+        if (scheduledAt == null || !scheduledAt.isAfter(now)) continue;
 
-      final notifId = 'maintenance_overdue_${alert.assetId}_$dateOnly';
-      final req = ScheduledOsNotificationRequest(
-        id: stableOsNotificationId('${householdId}_$notifId'),
-        title: 'Mantenimiento vencido: ${alert.assetName}',
-        body: 'Servicio pendiente desde $dateOnly.',
-        scheduledAt: scheduledAt,
-        payload: NotificationTapPayload(
-          route: '/maintenance',
-          notificationId: notifId,
-        ),
-      );
-      desired[notifId] = (dateOnly, req);
+        final notifId = 'maintenance_overdue_${alert.assetId}_$dateOnly';
+        final req = ScheduledOsNotificationRequest(
+          id: stableOsNotificationId('${householdId}_$notifId'),
+          title: 'Mantenimiento vencido: ${alert.assetName}',
+          body: 'Servicio pendiente desde $dateOnly.',
+          scheduledAt: scheduledAt,
+          payload: NotificationTapPayload(
+            route: '/maintenance',
+            notificationId: notifId,
+          ),
+        );
+        desired[notifId] = (dateOnly, req);
+      }
     }
 
     return desired;

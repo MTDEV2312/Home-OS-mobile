@@ -168,7 +168,7 @@ class SettingsController extends Notifier<SettingsState> {
       maintenance: maintenance,
       shopping: shopping,
     );
-    state = state.copyWith(notifications: updated);
+    state = state.copyWith(notifications: updated, isLoading: false);
 
     final userId = ref.read(currentAuthUserProvider)?.id ?? 'guest';
     await ref
