@@ -96,6 +96,55 @@ Deno.serve(async (req: Request) => {
       if (error || !data) return [];
       return data.map((row) => String(row.token));
     },
+    async getMonthlyBudgetSnapshot(householdId: string, monthPrefix: string) {
+      const [yearStr, monthStr] = monthPrefix.split('-');
+      const year = Number(yearStr);
+      const month = Number(monthStr);
+      if (!Number.isInteger(year) || !Number.isInteger(month)) return null;
+      const startDate = `${monthPrefix}-01`;
+      const nextYear = month === 12 ? year + 1 : year;
+      const nextMonth = month === 12 ? 1 : month + 1;
+      const endDate = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+
+      const [expensesRes, budgetsRes] = await Promise.all([
+        adminClient
+          .from('expenses')
+          .select('amount')
+          .eq('household_id', householdId)
+          .gte('date', startDate)
+          .lt('date', endDate),
+        adminClient
+          .from('budgets')
+          .select('amount, period, start_date')
+          .eq('household_id', householdId),
+      ]);
+      if (expensesRes.error || budgetsRes.error) return null;
+
+      const monthlySpent = (expensesRes.data ?? []).reduce(
+        (sum, row) => sum + (Number(row.amount) || 0),
+        0,
+      );
+      const budgets = budgetsRes.data ?? [];
+      let monthlyBudget = 0;
+      const exactMonthly = budgets.find(
+        (b) =>
+          String(b.period ?? '').toUpperCase() === 'MONTHLY' &&
+          String(b.start_date ?? '').startsWith(monthPrefix),
+      );
+      if (exactMonthly) {
+        monthlyBudget = Number(exactMonthly.amount) || 0;
+      } else {
+        const anyMonthly = budgets.find(
+          (b) => String(b.period ?? '').toUpperCase() === 'MONTHLY',
+        );
+        monthlyBudget = anyMonthly
+          ? Number(anyMonthly.amount) || 0
+          : budgets.length > 0
+            ? Number(budgets[0].amount) || 0
+            : 0;
+      }
+      return { monthlySpent, monthlyBudget };
+    },
     async sendFcm(message) {
       if (!accessToken) {
         accessToken = await getGoogleAccessToken(serviceAccount);

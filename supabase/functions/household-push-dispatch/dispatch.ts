@@ -20,9 +20,18 @@ export type FcmSendResult = {
   error?: string;
 };
 
+export type MonthlyBudgetSnapshot = {
+  monthlySpent: number;
+  monthlyBudget: number;
+};
+
 export type DispatchDependencies = {
   getHouseholdMemberIds: (householdId: string) => Promise<string[]>;
   getTokensForUsers: (userIds: string[]) => Promise<string[]>;
+  getMonthlyBudgetSnapshot?: (
+    householdId: string,
+    monthPrefix: string,
+  ) => Promise<MonthlyBudgetSnapshot | null>;
   sendFcm: (message: PushNotificationMessage) => Promise<FcmSendResult>;
   deleteTokens: (tokens: string[]) => Promise<void>;
 };
@@ -33,8 +42,20 @@ export type DispatchResult = {
   pruned: number;
 };
 
+function formatExpenseAmount(amount: number): string {
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+}
+
+function extractMonthPrefix(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const dateOnly = raw.trim().split('T')[0];
+  const match = /^(\d{4}-\d{2})-\d{2}$/.exec(dateOnly);
+  return match ? match[1] : null;
+}
+
 export function buildNotificationForEvent(
   event: HouseholdPushEvent,
+  budgetSnapshot?: MonthlyBudgetSnapshot | null,
 ): { title: string; body: string; data: Record<string, string> } | null {
   if (event.table === 'tasks') {
     const record = event.record ?? {};
@@ -159,6 +180,82 @@ export function buildNotificationForEvent(
     }
   }
 
+  if (event.table === 'expenses') {
+    const record = event.record ?? {};
+    const oldRecord = event.old_record ?? {};
+    const rawDesc =
+      typeof record.description === 'string' ? record.description.trim() : '';
+    const desc = rawDesc.length > 0 ? rawDesc : 'Gasto del hogar';
+    const amount = Number(record.amount);
+    const oldAmount = Number(oldRecord.amount ?? 0);
+    const monthPrefix = extractMonthPrefix(record.date);
+    const oldMonthPrefix = extractMonthPrefix(oldRecord.date);
+    const expenseId = typeof record.id === 'string' ? record.id : '';
+    const data: Record<string, string> = {
+      route: '/expenses',
+      householdId: event.household_id,
+      module: 'expenses',
+      event: event.event,
+    };
+    if (expenseId.length > 0) {
+      data.entityId = expenseId;
+    }
+
+    if (
+      budgetSnapshot &&
+      budgetSnapshot.monthlyBudget > 0 &&
+      Number.isFinite(amount) &&
+      amount > 0
+    ) {
+      const delta =
+        event.event === 'UPDATE' && oldMonthPrefix === monthPrefix
+          ? amount - (Number.isFinite(oldAmount) ? oldAmount : 0)
+          : amount;
+      if (delta > 0) {
+        const previousSpent = Math.max(0, budgetSnapshot.monthlySpent - delta);
+        const prevRatio = previousSpent / budgetSnapshot.monthlyBudget;
+        const currRatio =
+          budgetSnapshot.monthlySpent / budgetSnapshot.monthlyBudget;
+        const percent = Math.round(currRatio * 100);
+        if (prevRatio < 1.0 && currRatio >= 1.0) {
+          return {
+            title: 'Presupuesto superado',
+            body: `${desc} llevó el gasto mensual al ${percent}% del presupuesto.`,
+            data: { ...data, alertType: 'budget_exceeded' },
+          };
+        }
+        if (prevRatio < 0.8 && currRatio >= 0.8) {
+          return {
+            title: 'Presupuesto cerca del límite',
+            body: `${desc} llevó el gasto mensual al ${percent}% del presupuesto.`,
+            data: { ...data, alertType: 'budget_warning' },
+          };
+        }
+      }
+    }
+
+    const body =
+      Number.isFinite(amount) && amount > 0
+        ? `${desc} — $${formatExpenseAmount(amount)}`
+        : desc;
+
+    if (event.event === 'INSERT') {
+      return {
+        title: 'Nuevo gasto en tu hogar',
+        body,
+        data,
+      };
+    }
+
+    if (event.event === 'UPDATE') {
+      return {
+        title: 'Gasto actualizado',
+        body,
+        data,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -166,7 +263,18 @@ export async function dispatchHouseholdPush(
   event: HouseholdPushEvent,
   deps: DispatchDependencies,
 ): Promise<DispatchResult> {
-  const payload = buildNotificationForEvent(event);
+  let budgetSnapshot: MonthlyBudgetSnapshot | null = null;
+  if (event.table === 'expenses' && deps.getMonthlyBudgetSnapshot) {
+    const monthPrefix = extractMonthPrefix(event.record?.date);
+    if (monthPrefix) {
+      budgetSnapshot = await deps.getMonthlyBudgetSnapshot(
+        event.household_id,
+        monthPrefix,
+      );
+    }
+  }
+
+  const payload = buildNotificationForEvent(event, budgetSnapshot);
   if (!payload) {
     return { skipped: true, sent: 0, pruned: 0 };
   }

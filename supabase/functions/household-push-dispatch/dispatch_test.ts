@@ -287,3 +287,191 @@ test('builds shopping list and shopping item push notifications (added, updated,
   assert.equal(sentMessages[0].title, 'Lista de compras actualizada');
   assert.equal(sentMessages[0].body, 'Leche (3 litros)');
 });
+
+test('builds expense create and update push notifications targeting /expenses and sends only to other members of the same household', async () => {
+  const sentMessages: Array<{
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }> = [];
+
+  const deps: DispatchDependencies = {
+    async getHouseholdMemberIds(householdId: string) {
+      if (householdId === 'hh-1') return ['user-a', 'user-b'];
+      return ['user-c'];
+    },
+    async getTokensForUsers(userIds: string[]) {
+      const map = new Map<string, string[]>([
+        ['user-a', ['tok-a']],
+        ['user-b', ['tok-b']],
+        ['user-c', ['tok-c']],
+      ]);
+      return userIds.flatMap((uid) => map.get(uid) ?? []);
+    },
+    async sendFcm(message) {
+      sentMessages.push(message);
+      return { ok: true, unregistered: false };
+    },
+    async deleteTokens() {},
+  };
+
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'exp-1',
+        description: 'Verdulería',
+        amount: 45.5,
+        date: '2026-06-10',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].token, 'tok-b');
+  assert.equal(sentMessages[0].title, 'Nuevo gasto en tu hogar');
+  assert.equal(sentMessages[0].body, 'Verdulería — $45.50');
+  assert.equal(sentMessages[0].data.route, '/expenses');
+  assert.equal(sentMessages[0].data.module, 'expenses');
+
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'UPDATE',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'exp-1',
+        description: 'Verdulería central',
+        amount: 50,
+        date: '2026-06-10',
+      },
+      old_record: {
+        id: 'exp-1',
+        description: 'Verdulería',
+        amount: 45.5,
+        date: '2026-06-10',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].token, 'tok-b');
+  assert.equal(sentMessages[0].title, 'Gasto actualizado');
+  assert.equal(sentMessages[0].body, 'Verdulería central — $50');
+  assert.equal(sentMessages[0].data.route, '/expenses');
+});
+
+test('escalates to 80% warning or 100% exceeded budget push only when an expense crosses a new monthly threshold and falls back to normal expense alerts afterwards', async () => {
+  const sentMessages: Array<{
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }> = [];
+  let monthlySpent = 0;
+
+  const deps: DispatchDependencies = {
+    async getHouseholdMemberIds() {
+      return ['user-a', 'user-b'];
+    },
+    async getTokensForUsers() {
+      return ['tok-b'];
+    },
+    async getMonthlyBudgetSnapshot() {
+      return { monthlySpent, monthlyBudget: 1000 };
+    },
+    async sendFcm(message) {
+      sentMessages.push(message);
+      return { ok: true, unregistered: false };
+    },
+    async deleteTokens() {},
+  };
+
+  // Case 1: crosses 80% (600 -> 850)
+  monthlySpent = 850;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'e-1',
+        description: 'Supermercado',
+        amount: 250,
+        date: '2026-06-10',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.at(-1)?.title, 'Presupuesto cerca del límite');
+  assert.match(sentMessages.at(-1)?.body ?? '', /85%/);
+  assert.equal(sentMessages.at(-1)?.data.alertType, 'budget_warning');
+
+  // Case 2: already >=80% and still <100% (850 -> 900) -> no repeat warning
+  monthlySpent = 900;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'e-2',
+        description: 'Café',
+        amount: 50,
+        date: '2026-06-11',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.at(-1)?.title, 'Nuevo gasto en tu hogar');
+  assert.equal(sentMessages.at(-1)?.data.alertType, undefined);
+
+  // Case 3: jumps directly from <80% to >=100% (700 -> 1050) -> exceeded
+  monthlySpent = 1050;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'e-3',
+        description: 'Taller auto',
+        amount: 350,
+        date: '2026-06-12',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.at(-1)?.title, 'Presupuesto superado');
+  assert.match(sentMessages.at(-1)?.body ?? '', /105%/);
+  assert.equal(sentMessages.at(-1)?.data.alertType, 'budget_exceeded');
+
+  // Case 4: already >=100% (1050 -> 1070) -> no repeat exceeded alert
+  monthlySpent = 1070;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'e-4',
+        description: 'Panadería',
+        amount: 20,
+        date: '2026-06-13',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.at(-1)?.title, 'Nuevo gasto en tu hogar');
+  assert.equal(sentMessages.at(-1)?.data.alertType, undefined);
+});
