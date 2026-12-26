@@ -256,6 +256,74 @@ export function buildNotificationForEvent(
     }
   }
 
+  if (event.table === 'assets') {
+    const record = event.record ?? {};
+    const rawName = typeof record.name === 'string' ? record.name.trim() : '';
+    const assetName = rawName.length > 0 ? rawName : 'Activo del hogar';
+    const assetId = typeof record.id === 'string' ? record.id : '';
+    const data: Record<string, string> = {
+      route: '/maintenance',
+      householdId: event.household_id,
+      module: 'maintenance',
+      event: event.event,
+    };
+    if (assetId.length > 0) {
+      data.entityId = assetId;
+    }
+
+    if (event.event === 'INSERT') {
+      return {
+        title: 'Nuevo activo en mantenimiento',
+        body: assetName,
+        data,
+      };
+    }
+
+    if (event.event === 'UPDATE') {
+      return {
+        title: 'Activo actualizado',
+        body: assetName,
+        data,
+      };
+    }
+  }
+
+  if (event.table === 'maintenance_logs') {
+    const record = event.record ?? {};
+    const rawTask =
+      typeof record.task_name === 'string' ? record.task_name.trim() : '';
+    const taskName = rawTask.length > 0 ? rawTask : 'Servicio de mantenimiento';
+    const rawAsset =
+      typeof record.asset_name === 'string' ? record.asset_name.trim() : '';
+    const body = rawAsset.length > 0 ? `${rawAsset}: ${taskName}` : taskName;
+    const logId = typeof record.id === 'string' ? record.id : '';
+    const data: Record<string, string> = {
+      route: '/maintenance',
+      householdId: event.household_id,
+      module: 'maintenance',
+      event: event.event,
+    };
+    if (logId.length > 0) {
+      data.entityId = logId;
+    }
+
+    if (event.event === 'INSERT') {
+      return {
+        title: 'Nuevo servicio registrado',
+        body,
+        data,
+      };
+    }
+
+    if (event.event === 'UPDATE') {
+      return {
+        title: 'Mantenimiento actualizado',
+        body,
+        data,
+      };
+    }
+  }
+
   return null;
 }
 

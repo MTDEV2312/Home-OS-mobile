@@ -475,3 +475,130 @@ test('escalates to 80% warning or 100% exceeded budget push only when an expense
   assert.equal(sentMessages.at(-1)?.title, 'Nuevo gasto en tu hogar');
   assert.equal(sentMessages.at(-1)?.data.alertType, undefined);
 });
+
+test('builds maintenance asset and service log push notifications targeting /maintenance and sends only to other members of the same household', async () => {
+  const sentMessages: Array<{
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }> = [];
+
+  const deps: DispatchDependencies = {
+    async getHouseholdMemberIds(householdId: string) {
+      if (householdId === 'hh-1') return ['user-a', 'user-b'];
+      return ['user-c'];
+    },
+    async getTokensForUsers(userIds: string[]) {
+      const map = new Map<string, string[]>([
+        ['user-a', ['tok-a']],
+        ['user-b', ['tok-b']],
+        ['user-c', ['tok-c']],
+      ]);
+      return userIds.flatMap((uid) => map.get(uid) ?? []);
+    },
+    async sendFcm(message) {
+      sentMessages.push(message);
+      return { ok: true, unregistered: false };
+    },
+    async deleteTokens() {},
+  };
+
+  // assets INSERT
+  await dispatchHouseholdPush(
+    {
+      table: 'assets',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'asset-1', name: 'Caldera' },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].token, 'tok-b');
+  assert.equal(sentMessages[0].title, 'Nuevo activo en mantenimiento');
+  assert.equal(sentMessages[0].body, 'Caldera');
+  assert.equal(sentMessages[0].data.route, '/maintenance');
+  assert.equal(sentMessages[0].data.module, 'maintenance');
+
+  // assets UPDATE
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'assets',
+      event: 'UPDATE',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'asset-1', name: 'Caldera principal' },
+      old_record: { id: 'asset-1', name: 'Caldera' },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].title, 'Activo actualizado');
+  assert.equal(sentMessages[0].body, 'Caldera principal');
+
+  // maintenance_logs INSERT with parent asset_name
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'maintenance_logs',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'log-1',
+        task_name: 'Revisión anual',
+        asset_name: 'Caldera',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].token, 'tok-b');
+  assert.equal(sentMessages[0].title, 'Nuevo servicio registrado');
+  assert.equal(sentMessages[0].body, 'Caldera: Revisión anual');
+  assert.equal(sentMessages[0].data.route, '/maintenance');
+
+  // maintenance_logs UPDATE with parent asset_name
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'maintenance_logs',
+      event: 'UPDATE',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'log-1',
+        task_name: 'Cambio de quemador',
+        asset_name: 'Caldera',
+      },
+      old_record: {
+        id: 'log-1',
+        task_name: 'Revisión anual',
+        asset_name: 'Caldera',
+      },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].title, 'Mantenimiento actualizado');
+  assert.equal(sentMessages[0].body, 'Caldera: Cambio de quemador');
+
+  // maintenance_logs INSERT without asset_name fallback
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'maintenance_logs',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'log-2', task_name: 'Limpieza general' },
+    },
+    deps,
+  );
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].title, 'Nuevo servicio registrado');
+  assert.equal(sentMessages[0].body, 'Limpieza general');
+});
