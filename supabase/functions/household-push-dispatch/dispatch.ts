@@ -25,8 +25,21 @@ export type MonthlyBudgetSnapshot = {
   monthlyBudget: number;
 };
 
+export type NotificationCategory =
+  | 'tasks'
+  | 'expenses'
+  | 'maintenance'
+  | 'shopping';
+
+export type UserNotificationPreferences = Partial<
+  Record<NotificationCategory, boolean>
+>;
+
 export type DispatchDependencies = {
   getHouseholdMemberIds: (householdId: string) => Promise<string[]>;
+  getUserNotificationPreferences?: (
+    userIds: string[],
+  ) => Promise<Record<string, UserNotificationPreferences | null | undefined>>;
   getTokensForUsers: (userIds: string[]) => Promise<string[]>;
   getMonthlyBudgetSnapshot?: (
     householdId: string,
@@ -35,6 +48,31 @@ export type DispatchDependencies = {
   sendFcm: (message: PushNotificationMessage) => Promise<FcmSendResult>;
   deleteTokens: (tokens: string[]) => Promise<void>;
 };
+
+const DEFAULT_NOTIFICATION_PREFERENCES: Record<NotificationCategory, boolean> = {
+  tasks: true,
+  expenses: true,
+  maintenance: true,
+  shopping: false,
+};
+
+function isCategoryEnabledForUser(
+  category: string | undefined,
+  prefs: UserNotificationPreferences | null | undefined,
+): boolean {
+  if (
+    category !== 'tasks' &&
+    category !== 'expenses' &&
+    category !== 'maintenance' &&
+    category !== 'shopping'
+  ) {
+    return true;
+  }
+  const value = prefs?.[category];
+  return typeof value === 'boolean'
+    ? value
+    : DEFAULT_NOTIFICATION_PREFERENCES[category];
+}
 
 export type DispatchResult = {
   skipped: boolean;
@@ -348,9 +386,19 @@ export async function dispatchHouseholdPush(
   }
 
   const memberIds = await deps.getHouseholdMemberIds(event.household_id);
-  const recipientIds = memberIds.filter((uid) => uid !== event.actor_id);
+  let recipientIds = memberIds.filter((uid) => uid !== event.actor_id);
   if (recipientIds.length === 0) {
     return { skipped: false, sent: 0, pruned: 0 };
+  }
+
+  if (deps.getUserNotificationPreferences) {
+    const prefsByUser = await deps.getUserNotificationPreferences(recipientIds);
+    recipientIds = recipientIds.filter((uid) =>
+      isCategoryEnabledForUser(payload.data.module, prefsByUser[uid]),
+    );
+    if (recipientIds.length === 0) {
+      return { skipped: false, sent: 0, pruned: 0 };
+    }
   }
 
   const rawTokens = await deps.getTokensForUsers(recipientIds);

@@ -3,6 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   dispatchHouseholdPush,
   type HouseholdPushEvent,
+  type UserNotificationPreferences,
 } from './dispatch.ts';
 import {
   getGoogleAccessToken,
@@ -87,6 +88,35 @@ Deno.serve(async (req: Request) => {
         .eq('household_id', householdId);
       if (error || !data) return [];
       return data.map((row) => String(row.user_id));
+    },
+    async getUserNotificationPreferences(userIds: string[]) {
+      const { data, error } = await adminClient.rpc(
+        'get_users_notification_preferences',
+        { target_user_ids: userIds },
+      );
+      if (error || !Array.isArray(data)) return {};
+      const byUser: Record<string, UserNotificationPreferences> = {};
+      for (const row of data) {
+        const uid = String(row.user_id ?? '');
+        const raw = row.notification_preferences;
+        if (!uid || !raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          continue;
+        }
+        const record = raw as Record<string, unknown>;
+        const parsed: UserNotificationPreferences = {};
+        if (typeof record.tasks === 'boolean') parsed.tasks = record.tasks;
+        if (typeof record.expenses === 'boolean') {
+          parsed.expenses = record.expenses;
+        }
+        if (typeof record.maintenance === 'boolean') {
+          parsed.maintenance = record.maintenance;
+        }
+        if (typeof record.shopping === 'boolean') {
+          parsed.shopping = record.shopping;
+        }
+        byUser[uid] = parsed;
+      }
+      return byUser;
     },
     async getTokensForUsers(userIds: string[]) {
       const { data, error } = await adminClient

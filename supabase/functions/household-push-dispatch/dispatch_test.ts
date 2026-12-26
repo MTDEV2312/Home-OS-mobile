@@ -602,3 +602,307 @@ test('builds maintenance asset and service log push notifications targeting /mai
   assert.equal(sentMessages[0].title, 'Nuevo servicio registrado');
   assert.equal(sentMessages[0].body, 'Limpieza general');
 });
+
+test('filters remote push recipients by each member notification category preference while still delivering to members who kept the category enabled', async () => {
+  const sentMessages: Array<{
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }> = [];
+  let tokenLookupCalls = 0;
+  let prefsByUser: Record<
+    string,
+    {
+      tasks?: boolean;
+      expenses?: boolean;
+      maintenance?: boolean;
+      shopping?: boolean;
+    }
+  > = {
+    'user-b': {
+      tasks: false,
+      expenses: true,
+      maintenance: false,
+      shopping: true,
+    },
+    'user-c': {
+      tasks: true,
+      expenses: false,
+      maintenance: true,
+      shopping: false,
+    },
+  };
+
+  const deps: DispatchDependencies = {
+    async getHouseholdMemberIds() {
+      return ['user-a', 'user-b', 'user-c'];
+    },
+    async getUserNotificationPreferences(userIds: string[]) {
+      const result: typeof prefsByUser = {};
+      for (const uid of userIds) {
+        if (prefsByUser[uid]) result[uid] = prefsByUser[uid];
+      }
+      return result;
+    },
+    async getTokensForUsers(userIds: string[]) {
+      tokenLookupCalls += 1;
+      const map = new Map<string, string[]>([
+        ['user-a', ['tok-a']],
+        ['user-b', ['tok-b']],
+        ['user-c', ['tok-c']],
+      ]);
+      return userIds.flatMap((uid) => map.get(uid) ?? []);
+    },
+    async getMonthlyBudgetSnapshot() {
+      return { monthlySpent: 850, monthlyBudget: 1000 };
+    },
+    async sendFcm(message) {
+      sentMessages.push(message);
+      return { ok: true, unregistered: false };
+    },
+    async deleteTokens() {},
+  };
+
+  // tasks -> only user-c
+  await dispatchHouseholdPush(
+    {
+      table: 'tasks',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'task-1', title: 'Regar plantas', status: 'PENDING' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-c'],
+  );
+
+  // expenses (crossing 80%) -> only user-b
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: {
+        id: 'exp-1',
+        description: 'Supermercado',
+        amount: 250,
+        date: '2026-06-10',
+      },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b'],
+  );
+
+  // maintenance_logs -> only user-c
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'maintenance_logs',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'log-1', task_name: 'Limpiar filtro', asset_name: 'Aire' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-c'],
+  );
+
+  // shopping_list_items -> only user-b
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'shopping_list_items',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'item-1', item_name: 'Pan', quantity: '1 kg' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b'],
+  );
+
+  // All recipients disabled tasks -> no token lookup, no FCM send
+  sentMessages.length = 0;
+  tokenLookupCalls = 0;
+  prefsByUser = {
+    'user-b': { tasks: false },
+    'user-c': { tasks: false },
+  };
+  const noneResult = await dispatchHouseholdPush(
+    {
+      table: 'tasks',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'task-2', title: 'Ordenar', status: 'PENDING' },
+    },
+    deps,
+  );
+  assert.deepEqual(noneResult, { skipped: false, sent: 0, pruned: 0 });
+  assert.equal(tokenLookupCalls, 0);
+  assert.equal(sentMessages.length, 0);
+});
+
+test('applies default notification preferences (tasks, expenses, maintenance enabled; shopping disabled) when a recipient has no saved preferences or partial keys', async () => {
+  const sentMessages: Array<{
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }> = [];
+  let prefsByUser: Record<
+    string,
+    {
+      tasks?: boolean;
+      expenses?: boolean;
+      maintenance?: boolean;
+      shopping?: boolean;
+    } | null
+  > = {
+    'user-b': null,
+    'user-c': { shopping: true },
+  };
+
+  const deps: DispatchDependencies = {
+    async getHouseholdMemberIds() {
+      return ['user-a', 'user-b', 'user-c'];
+    },
+    async getUserNotificationPreferences(userIds: string[]) {
+      const result: typeof prefsByUser = {};
+      for (const uid of userIds) {
+        if (uid in prefsByUser) result[uid] = prefsByUser[uid];
+      }
+      return result;
+    },
+    async getTokensForUsers(userIds: string[]) {
+      const map = new Map<string, string[]>([
+        ['user-a', ['tok-a']],
+        ['user-b', ['tok-b']],
+        ['user-c', ['tok-c']],
+      ]);
+      return userIds.flatMap((uid) => map.get(uid) ?? []);
+    },
+    async sendFcm(message) {
+      sentMessages.push(message);
+      return { ok: true, unregistered: false };
+    },
+    async deleteTokens() {},
+  };
+
+  // tasks, expenses, maintenance -> BOTH user-b and user-c
+  await dispatchHouseholdPush(
+    {
+      table: 'tasks',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 't-1', title: 'Lavar auto', status: 'PENDING' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b', 'tok-c'],
+  );
+
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'expenses',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'e-1', description: 'Gas', amount: 30, date: '2026-06-10' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b', 'tok-c'],
+  );
+
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'maintenance_logs',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'm-1', task_name: 'Revisar presión', asset_name: 'Caldera' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b', 'tok-c'],
+  );
+
+  // shopping_lists & shopping_list_items -> ONLY user-c (user-b defaults to false)
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'shopping_lists',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'l-1', name: 'Feria' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-c'],
+  );
+
+  sentMessages.length = 0;
+  await dispatchHouseholdPush(
+    {
+      table: 'shopping_list_items',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'i-1', item_name: 'Tomates' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-c'],
+  );
+
+  // Once user-b enables shopping -> BOTH user-b and user-c
+  sentMessages.length = 0;
+  prefsByUser = {
+    'user-b': { shopping: true },
+    'user-c': { shopping: true },
+  };
+  await dispatchHouseholdPush(
+    {
+      table: 'shopping_list_items',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 'i-2', item_name: 'Cebollas' },
+    },
+    deps,
+  );
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b', 'tok-c'],
+  );
+});
