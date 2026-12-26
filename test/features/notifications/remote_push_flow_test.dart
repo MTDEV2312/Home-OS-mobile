@@ -7,6 +7,7 @@ import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
+import 'package:home_os_mobile/features/maintenance/maintenance_gateway.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
 import 'package:home_os_mobile/features/notifications/remote_push_gateway.dart';
@@ -232,6 +233,60 @@ class _FakeExpenseGateway implements ExpenseGateway {
     required double amount,
     required int year,
     required int month,
+  }) => throw UnimplementedError();
+}
+
+class _FakeMaintenanceGateway implements MaintenanceGateway {
+  _FakeMaintenanceGateway({
+    List<AssetModel> initialAssets = const [],
+    List<MaintenanceLogModel> initialLogs = const [],
+  }) : _assets = List.of(initialAssets),
+       _logs = List.of(initialLogs);
+
+  final List<AssetModel> _assets;
+  final List<MaintenanceLogModel> _logs;
+
+  void addRemoteAsset(AssetModel asset) {
+    _assets.add(asset);
+  }
+
+  @override
+  Future<MaintenanceData> getMaintenanceData(String householdId) async {
+    return MaintenanceData(
+      assets: _assets.where((a) => a.householdId == householdId).toList(),
+      logs: _logs.where((l) => l.householdId == householdId).toList(),
+    );
+  }
+
+  @override
+  Future<AssetModel> createAsset({
+    required String householdId,
+    required CreateAssetInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteAsset({
+    required String householdId,
+    required String assetId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<MaintenanceLogModel> createMaintenanceLog({
+    required String householdId,
+    required CreateMaintenanceLogInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<MaintenanceLogModel> updateMaintenanceLog({
+    required String householdId,
+    required String logId,
+    required CreateMaintenanceLogInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteMaintenanceLog({
+    required String householdId,
+    required String logId,
   }) => throw UnimplementedError();
 }
 
@@ -671,6 +726,110 @@ void main() {
         ),
       );
       expect(find.text('Farmacia Central'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'navigates directly to the Maintenance screen and refreshes assets and logs when the app cold-launches or resumes from tapping a remote maintenance push notification',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: null,
+        signedInUser: const AuthUser(
+          id: 'user-b',
+          email: 'bruno@test.invalid',
+          name: 'Bruno Paz',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-b',
+            ),
+            role: HouseholdRole.member,
+          ),
+        ],
+      );
+      final maintenanceGateway = _FakeMaintenanceGateway(
+        initialAssets: const [
+          AssetModel(
+            id: 'a-1',
+            householdId: 'hh-1',
+            name: 'Caldera',
+            category: AssetCategory.hvac,
+          ),
+        ],
+      );
+      final pushGateway = _FakeRemotePushGateway(
+        permissionGranted: true,
+        initialToken: 'fcm-user-b',
+        initialTapPayload: const NotificationTapPayload(route: '/maintenance'),
+      );
+      final tokenGateway = _FakeDeviceTokenGateway();
+      addTearDown(authGateway.dispose);
+      addTearDown(pushGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            maintenanceGatewayProvider.overrideWithValue(maintenanceGateway),
+            notificationsStoreProvider.overrideWithValue(
+              InMemoryNotificationsStore(),
+            ),
+            settingsPreferencesStoreProvider.overrideWithValue(
+              InMemorySettingsPreferencesStore(),
+            ),
+            remotePushGatewayProvider.overrideWithValue(pushGateway),
+            deviceTokenGatewayProvider.overrideWithValue(tokenGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pump();
+
+      // Part A: Cold launch tap waits for async session restore then opens /maintenance.
+      await authGateway.signIn(email: 'bruno@test.invalid', password: 'secret');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('maintenance_screen')), findsOneWidget);
+      expect(find.text('Caldera'), findsOneWidget);
+
+      // Part B: Resume from background tap while already on /maintenance refreshes data.
+      maintenanceGateway.addRemoteAsset(
+        const AssetModel(
+          id: 'a-2',
+          householdId: 'hh-1',
+          name: 'Aire acondicionado',
+          category: AssetCategory.hvac,
+        ),
+      );
+      pushGateway.emitMessageOpenedApp(
+        const NotificationTapPayload(route: '/maintenance'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('maintenance_screen')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Aire acondicionado'),
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('maintenance_screen')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Aire acondicionado'), findsOneWidget);
     },
   );
 }

@@ -31,6 +31,7 @@ import 'package:home_os_mobile/features/households/supabase_household_gateway.da
 import 'package:home_os_mobile/features/inventory/inventory_gateway.dart';
 import 'package:home_os_mobile/features/inventory/inventory_screen.dart';
 import 'package:home_os_mobile/features/inventory/supabase_inventory_gateway.dart';
+import 'package:home_os_mobile/features/maintenance/maintenance_controller.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_gateway.dart';
 import 'package:home_os_mobile/features/maintenance/maintenance_screen.dart';
 import 'package:home_os_mobile/features/maintenance/supabase_maintenance_gateway.dart';
@@ -168,6 +169,13 @@ void _refreshModuleForRoute(Ref ref, String route) {
       }
       if (ref.read(dashboardControllerProvider.exists)) {
         unawaited(ref.read(dashboardControllerProvider.notifier).refresh());
+      }
+    case '/maintenance':
+      if (ref.read(maintenanceControllerProvider.exists)) {
+        unawaited(ref.read(maintenanceControllerProvider.notifier).refresh());
+      }
+      if (ref.read(notificationsControllerProvider.exists)) {
+        unawaited(ref.read(notificationsControllerProvider.notifier).refresh());
       }
   }
 }
