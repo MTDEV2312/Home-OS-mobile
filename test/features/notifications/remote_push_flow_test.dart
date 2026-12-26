@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:home_os_mobile/core/database/app_database.dart';
 import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
 import 'package:home_os_mobile/features/households/household_gateway.dart';
 import 'package:home_os_mobile/features/notifications/local_notifications_gateway.dart';
 import 'package:home_os_mobile/features/notifications/notifications_store.dart';
@@ -181,6 +182,56 @@ class _FakeShoppingGateway implements ShoppingGateway {
   Future<void> deleteShoppingItem({
     required String householdId,
     required String itemId,
+  }) => throw UnimplementedError();
+}
+
+class _FakeExpenseGateway implements ExpenseGateway {
+  _FakeExpenseGateway({
+    List<ExpenseModel> initialExpenses = const [],
+    List<ExpenseBudgetModel> initialBudgets = const [],
+  }) : _expenses = List.of(initialExpenses),
+       _budgets = List.of(initialBudgets);
+
+  final List<ExpenseModel> _expenses;
+  final List<ExpenseBudgetModel> _budgets;
+
+  void addRemoteExpense(ExpenseModel expense) {
+    _expenses.add(expense);
+  }
+
+  @override
+  Future<ExpensesData> getExpensesData(String householdId) async {
+    return ExpensesData(
+      expenses: _expenses.where((e) => e.householdId == householdId).toList(),
+      budgets: _budgets.where((b) => b.householdId == householdId).toList(),
+    );
+  }
+
+  @override
+  Future<ExpenseModel> createExpense({
+    required String householdId,
+    required CreateExpenseInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ExpenseModel> updateExpense({
+    required String householdId,
+    required String expenseId,
+    required CreateExpenseInput input,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteExpense({
+    required String householdId,
+    required String expenseId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ExpenseBudgetModel> setMonthlyBudget({
+    required String householdId,
+    required double amount,
+    required int year,
+    required int month,
   }) => throw UnimplementedError();
 }
 
@@ -504,6 +555,122 @@ void main() {
 
       expect(find.byKey(const Key('shopping_screen')), findsOneWidget);
       expect(find.text('Pan integral'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'navigates directly to the Expenses screen and refreshes expenses and budget progress when the app cold-launches or resumes from tapping a remote expense push notification',
+    (tester) async {
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+
+      final authGateway = FakeAuthGateway(
+        initialUser: null,
+        signedInUser: const AuthUser(
+          id: 'user-b',
+          email: 'bruno@test.invalid',
+          name: 'Bruno Paz',
+        ),
+      );
+      final householdGateway = FakeHouseholdGateway(
+        households: const [
+          UserHousehold(
+            household: Household(
+              id: 'hh-1',
+              name: 'Casa Norte',
+              inviteCode: 'NORTE123',
+              ownerId: 'user-b',
+            ),
+            role: HouseholdRole.member,
+          ),
+        ],
+      );
+      final expenseGateway = _FakeExpenseGateway(
+        initialExpenses: const [
+          ExpenseModel(
+            id: 'exp-1',
+            householdId: 'hh-1',
+            description: 'Supermercado Norte',
+            amount: 850,
+            date: '2026-06-10',
+          ),
+        ],
+        initialBudgets: const [
+          ExpenseBudgetModel(
+            id: 'bud-1',
+            householdId: 'hh-1',
+            amount: 1000,
+            period: 'MONTHLY',
+            startDate: '2026-06-01',
+          ),
+        ],
+      );
+      final pushGateway = _FakeRemotePushGateway(
+        permissionGranted: true,
+        initialToken: 'fcm-user-b',
+        initialTapPayload: const NotificationTapPayload(route: '/expenses'),
+      );
+      final tokenGateway = _FakeDeviceTokenGateway();
+      addTearDown(authGateway.dispose);
+      addTearDown(pushGateway.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(() => DateTime(2026, 6, 15)),
+            authGatewayProvider.overrideWithValue(authGateway),
+            householdGatewayProvider.overrideWithValue(householdGateway),
+            activeHouseholdStoreProvider.overrideWithValue(
+              InMemoryActiveHouseholdStore('hh-1'),
+            ),
+            appDatabaseProvider.overrideWithValue(db),
+            expenseGatewayProvider.overrideWithValue(expenseGateway),
+            notificationsStoreProvider.overrideWithValue(
+              InMemoryNotificationsStore(),
+            ),
+            settingsPreferencesStoreProvider.overrideWithValue(
+              InMemorySettingsPreferencesStore(),
+            ),
+            remotePushGatewayProvider.overrideWithValue(pushGateway),
+            deviceTokenGatewayProvider.overrideWithValue(tokenGateway),
+          ],
+          child: const HomeOsApp(),
+        ),
+      );
+      await tester.pump();
+
+      // Part A: Cold launch tap waits for async session restore then opens /expenses.
+      await authGateway.signIn(email: 'bruno@test.invalid', password: 'secret');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('expenses_screen')), findsOneWidget);
+      expect(find.text('Supermercado Norte'), findsOneWidget);
+
+      // Part B: Resume from background tap while already on /expenses refreshes remote data.
+      expenseGateway.addRemoteExpense(
+        const ExpenseModel(
+          id: 'exp-2',
+          householdId: 'hh-1',
+          description: 'Farmacia Central',
+          amount: 200,
+          date: '2026-06-14',
+        ),
+      );
+      pushGateway.emitMessageOpenedApp(
+        const NotificationTapPayload(route: '/expenses'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('expenses_screen')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Farmacia Central'),
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('expenses_screen')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Farmacia Central'), findsOneWidget);
     },
   );
 }

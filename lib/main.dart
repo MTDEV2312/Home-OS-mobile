@@ -13,12 +13,14 @@ import 'package:home_os_mobile/features/auth/login_screen.dart';
 import 'package:home_os_mobile/features/auth/reset_password_screen.dart';
 import 'package:home_os_mobile/features/auth/signup_screen.dart';
 import 'package:home_os_mobile/features/auth/supabase_auth_gateway.dart';
+import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/dashboard/dashboard_gateway.dart';
 import 'package:home_os_mobile/features/dashboard/supabase_dashboard_gateway.dart';
 import 'package:home_os_mobile/features/documents/document_gateway.dart';
 import 'package:home_os_mobile/features/documents/documents_screen.dart';
 import 'package:home_os_mobile/features/documents/supabase_document_gateway.dart';
 import 'package:home_os_mobile/features/expenses/expense_gateway.dart';
+import 'package:home_os_mobile/features/expenses/expenses_controller.dart';
 import 'package:home_os_mobile/features/expenses/expenses_screen.dart';
 import 'package:home_os_mobile/features/expenses/supabase_expense_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
@@ -159,6 +161,13 @@ void _refreshModuleForRoute(Ref ref, String route) {
     case '/shopping':
       if (ref.read(shoppingControllerProvider.exists)) {
         unawaited(ref.read(shoppingControllerProvider.notifier).refresh());
+      }
+    case '/expenses':
+      if (ref.read(expensesControllerProvider.exists)) {
+        unawaited(ref.read(expensesControllerProvider.notifier).refresh());
+      }
+      if (ref.read(dashboardControllerProvider.exists)) {
+        unawaited(ref.read(dashboardControllerProvider.notifier).refresh());
       }
   }
 }
