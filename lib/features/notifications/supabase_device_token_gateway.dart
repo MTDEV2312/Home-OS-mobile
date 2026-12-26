@@ -23,4 +23,16 @@ class SupabaseDeviceTokenGateway implements DeviceTokenGateway {
       onConflict: 'user_id,token',
     );
   }
+
+  @override
+  Future<void> deleteToken({
+    required String userId,
+    required String token,
+  }) async {
+    await _client
+        .from('device_tokens')
+        .delete()
+        .eq('user_id', userId)
+        .eq('token', token);
+  }
 }

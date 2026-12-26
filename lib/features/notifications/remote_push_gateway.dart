@@ -18,6 +18,9 @@ abstract interface class RemotePushGateway {
   /// Emits notification tap payloads when the app resumes from background.
   Stream<NotificationTapPayload> get onMessageOpenedApp;
 
+  /// Deletes the current device push registration token on this device.
+  Future<void> deleteToken();
+
   /// Normalized platform identifier stored alongside the device token.
   String get platform;
 }
@@ -42,6 +45,9 @@ class EmptyRemotePushGateway implements RemotePushGateway {
   Stream<NotificationTapPayload> get onMessageOpenedApp => const Stream.empty();
 
   @override
+  Future<void> deleteToken() async {}
+
+  @override
   String get platform => 'android';
 }
 
@@ -51,6 +57,11 @@ abstract interface class DeviceTokenGateway {
     required String userId,
     required String token,
     required String platform,
+  });
+
+  Future<void> deleteToken({
+    required String userId,
+    required String token,
   });
 }
 
@@ -63,6 +74,12 @@ class EmptyDeviceTokenGateway implements DeviceTokenGateway {
     required String userId,
     required String token,
     required String platform,
+  }) async {}
+
+  @override
+  Future<void> deleteToken({
+    required String userId,
+    required String token,
   }) async {}
 }
 

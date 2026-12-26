@@ -22,15 +22,27 @@ class LocalReminderCoordinator extends Notifier<void> {
   >?
   _snapshotSub;
   Future<void> _reconcileChain = Future.value();
+  String? _lastUserId;
+  String? _lastHouseholdId;
+  Set<String> _lastHouseholdIds = const {};
 
   @override
   void build() {
     final user = ref.watch(currentAuthUserProvider);
-    final householdId = ref.watch(
+    final householdsState = ref.watch(
       householdControllerProvider.select(
-        (s) => s.activeHousehold?.household.id,
+        (s) => (
+          isLoading: s.isLoading,
+          activeId: s.activeHousehold?.household.id,
+          idsKey: ([for (final h in s.households) h.household.id]..sort())
+              .join(','),
+        ),
       ),
     );
+    final householdId = householdsState.activeId;
+    final currentHouseholdIds = householdsState.idsKey.isEmpty
+        ? const <String>{}
+        : householdsState.idsKey.split(',').toSet();
     final db = ref.watch(appDatabaseProvider);
     final clock = ref.watch(clockProvider);
     final preferences = ref.watch(
@@ -49,7 +61,43 @@ class LocalReminderCoordinator extends Notifier<void> {
       _snapshotSub = null;
     });
 
-    if (user == null || householdId == null || db == null || settingsLoading) {
+    if (user == null) {
+      final prevUserId = _lastUserId;
+      _lastUserId = null;
+      _lastHouseholdId = null;
+      _lastHouseholdIds = const {};
+      if (prevUserId != null) {
+        unawaited(
+          cancelAllScheduledForUser(prevUserId).catchError((_) {}),
+        );
+      }
+      return;
+    }
+
+    if (_lastUserId == user.id &&
+        !householdsState.isLoading &&
+        _lastHouseholdIds.isNotEmpty) {
+      final removedIds = _lastHouseholdIds.difference(currentHouseholdIds);
+      for (final removedId in removedIds) {
+        unawaited(
+          cancelScheduledForHousehold(
+            userId: user.id,
+            householdId: removedId,
+          ).catchError((_) {}),
+        );
+      }
+    }
+
+    if (_lastUserId != user.id) {
+      _lastHouseholdIds = const {};
+    }
+    _lastUserId = user.id;
+    _lastHouseholdId = householdId;
+    if (!householdsState.isLoading) {
+      _lastHouseholdIds = currentHouseholdIds;
+    }
+
+    if (householdId == null || db == null || settingsLoading) {
       return;
     }
 
@@ -70,6 +118,53 @@ class LocalReminderCoordinator extends Notifier<void> {
         ),
       );
     });
+  }
+
+  /// Cancels all stored scheduled OS reminders for a specific user household.
+  Future<void> cancelScheduledForHousehold({
+    required String userId,
+    required String householdId,
+  }) {
+    final store = ref.read(notificationsStoreProvider);
+    final gateway = ref.read(localNotificationsGatewayProvider);
+    final future = _reconcileChain.then((_) async {
+      final stored = await store.read(userId, householdId);
+      if (stored.scheduledReminders.isEmpty) return;
+
+      try {
+        await gateway.initialize();
+      } catch (_) {}
+
+      for (final record in stored.scheduledReminders.values) {
+        try {
+          await gateway.cancel(record.osId);
+        } catch (_) {}
+      }
+
+      final latest = await store.read(userId, householdId);
+      await store.save(
+        userId,
+        householdId,
+        latest.copyWith(scheduledReminders: const {}),
+      );
+    });
+    _reconcileChain = future.catchError((_) {});
+    return future;
+  }
+
+  /// Cancels all stored scheduled OS reminders across every household for [userId].
+  Future<void> cancelAllScheduledForUser(String userId) async {
+    final store = ref.read(notificationsStoreProvider);
+    final householdIds = <String>{
+      ...await store.listHouseholdIds(userId),
+      if (_lastUserId == userId && _lastHouseholdId != null) _lastHouseholdId!,
+    };
+    for (final householdId in householdIds) {
+      await cancelScheduledForHousehold(
+        userId: userId,
+        householdId: householdId,
+      );
+    }
   }
 
   Future<void> _reconcile({

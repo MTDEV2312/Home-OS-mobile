@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_os_mobile/features/auth/auth_gateway.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
+import 'package:home_os_mobile/features/notifications/local_reminder_coordinator.dart';
 import 'package:home_os_mobile/features/notifications/remote_push_gateway.dart';
 
 /// Registers and refreshes the signed-in user's device push token when permitted.
@@ -11,6 +13,7 @@ class RemotePushCoordinator extends Notifier<void> {
   StreamSubscription<String>? _refreshSub;
   String? _lastUserId;
   String? _lastToken;
+  bool _cleanedUpCurrentSession = false;
 
   @override
   void build() {
@@ -28,11 +31,17 @@ class RemotePushCoordinator extends Notifier<void> {
     });
 
     if (user == null) {
+      final hadActiveSession = _lastUserId != null;
       _lastUserId = null;
       _lastToken = null;
+      if (hadActiveSession && !_cleanedUpCurrentSession) {
+        _cleanedUpCurrentSession = true;
+        unawaited(pushGateway.deleteToken().catchError((_) {}));
+      }
       return;
     }
 
+    _cleanedUpCurrentSession = false;
     final userId = user.id;
     Future.microtask(
       () => _start(
@@ -42,6 +51,52 @@ class RemotePushCoordinator extends Notifier<void> {
         tokenGateway: tokenGateway,
       ),
     );
+  }
+
+  /// Unregisters the current device push token from the backend and resets the local FCM token.
+  Future<void> unregisterCurrentDevice({String? userId}) async {
+    _activationToken += 1;
+    _refreshSub?.cancel();
+    _refreshSub = null;
+    _cleanedUpCurrentSession = true;
+
+    final pushGateway = ref.read(remotePushGatewayProvider);
+    final tokenGateway = ref.read(deviceTokenGatewayProvider);
+    final targetUserId =
+        userId ?? _lastUserId ?? ref.read(currentAuthUserProvider)?.id;
+    final rawToken = _lastToken ?? await _safeGetToken(pushGateway);
+
+    _lastUserId = null;
+    _lastToken = null;
+
+    final trimmedToken = rawToken?.trim();
+    if (targetUserId != null &&
+        targetUserId.isNotEmpty &&
+        trimmedToken != null &&
+        trimmedToken.isNotEmpty) {
+      try {
+        await tokenGateway.deleteToken(
+          userId: targetUserId,
+          token: trimmedToken,
+        );
+      } catch (_) {
+        // Offline or transient errors must not block sign-out.
+      }
+    }
+
+    try {
+      await pushGateway.deleteToken();
+    } catch (_) {
+      // Local token reset errors must not block sign-out.
+    }
+  }
+
+  Future<String?> _safeGetToken(RemotePushGateway pushGateway) async {
+    try {
+      return await pushGateway.getToken();
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _start({
@@ -117,3 +172,25 @@ class RemotePushCoordinator extends Notifier<void> {
 /// Provides the lifecycle-scoped remote push registration coordinator.
 final remotePushCoordinatorProvider =
     NotifierProvider<RemotePushCoordinator, void>(RemotePushCoordinator.new);
+
+/// Runs best-effort push token and scheduled reminder cleanup before signing out.
+final signOutActionProvider = Provider<Future<void> Function()>((ref) {
+  return () async {
+    final userId =
+        ref.read(currentAuthUserProvider)?.id ??
+        ref.read(authGatewayProvider).currentUser?.id;
+    try {
+      await ref
+          .read(remotePushCoordinatorProvider.notifier)
+          .unregisterCurrentDevice(userId: userId);
+    } catch (_) {}
+    if (userId != null) {
+      try {
+        await ref
+            .read(localReminderCoordinatorProvider.notifier)
+            .cancelAllScheduledForUser(userId);
+      } catch (_) {}
+    }
+    await ref.read(authGatewayProvider).signOut();
+  };
+});

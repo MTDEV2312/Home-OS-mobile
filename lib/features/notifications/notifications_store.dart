@@ -284,6 +284,7 @@ abstract interface class NotificationsStore {
     String householdId,
     StoredNotificationsData data,
   );
+  Future<List<String>> listHouseholdIds(String userId);
 }
 
 /// In-memory [NotificationsStore] used as default and in tests.
@@ -314,6 +315,15 @@ class InMemoryNotificationsStore implements NotificationsStore {
       deliveredOsIds: Set.of(data.deliveredOsIds),
       scheduledReminders: Map.of(data.scheduledReminders),
     );
+  }
+
+  @override
+  Future<List<String>> listHouseholdIds(String userId) async {
+    final prefix = '$userId::';
+    return [
+      for (final key in _data.keys)
+        if (key.startsWith(prefix)) key.substring(prefix.length),
+    ];
   }
 }
 
@@ -361,6 +371,15 @@ class SharedPreferencesNotificationsStore implements NotificationsStore {
       _key(userId, householdId),
       jsonEncode(data.toJson()),
     );
+  }
+
+  @override
+  Future<List<String>> listHouseholdIds(String userId) async {
+    final prefix = 'homeos_notifications_v1_${userId}_';
+    return [
+      for (final key in _prefs.getKeys())
+        if (key.startsWith(prefix)) key.substring(prefix.length),
+    ];
   }
 }
 

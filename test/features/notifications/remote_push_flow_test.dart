@@ -58,6 +58,11 @@ class _FakeRemotePushGateway implements RemotePushGateway {
   Stream<NotificationTapPayload> get onMessageOpenedApp =>
       _messageOpenedController.stream;
 
+  @override
+  Future<void> deleteToken() async {
+    initialToken = null;
+  }
+
   void emitTokenRefresh(String token) {
     _tokenRefreshController.add(token);
   }
@@ -301,6 +306,12 @@ class _FakeDeviceTokenGateway implements DeviceTokenGateway {
   }) async {
     upserts.add((userId: userId, token: token, platform: platform));
   }
+
+  @override
+  Future<void> deleteToken({
+    required String userId,
+    required String token,
+  }) async {}
 }
 
 void main() {

@@ -906,3 +906,68 @@ test('applies default notification preferences (tasks, expenses, maintenance ena
     ['tok-b', 'tok-c'],
   );
 });
+
+test('stops delivering remote pushes for a household once a member leaves it while continuing to deliver pushes for other households they still belong to', async () => {
+  const sentMessages: Array<{
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+  }> = [];
+  const memberships = new Map<string, string[]>([
+    ['hh-1', ['user-a', 'user-b']],
+    ['hh-2', ['user-b', 'user-c']],
+  ]);
+
+  const deps: DispatchDependencies = {
+    async getHouseholdMemberIds(householdId: string) {
+      return memberships.get(householdId) ?? [];
+    },
+    async getTokensForUsers(userIds: string[]) {
+      const map = new Map<string, string[]>([
+        ['user-a', ['tok-a']],
+        ['user-b', ['tok-b']],
+        ['user-c', ['tok-c']],
+      ]);
+      return userIds.flatMap((uid) => map.get(uid) ?? []);
+    },
+    async sendFcm(message) {
+      sentMessages.push(message);
+      return { ok: true, unregistered: false };
+    },
+    async deleteTokens() {},
+  };
+
+  // user-b leaves hh-1
+  memberships.set('hh-1', ['user-a']);
+
+  const leftResult = await dispatchHouseholdPush(
+    {
+      table: 'tasks',
+      event: 'INSERT',
+      household_id: 'hh-1',
+      actor_id: 'user-a',
+      record: { id: 't-1', title: 'Pagar gas', status: 'PENDING' },
+    },
+    deps,
+  );
+  assert.equal(leftResult.sent, 0);
+  assert.deepEqual(sentMessages, []);
+
+  const otherResult = await dispatchHouseholdPush(
+    {
+      table: 'tasks',
+      event: 'INSERT',
+      household_id: 'hh-2',
+      actor_id: 'user-c',
+      record: { id: 't-2', title: 'Comprar café', status: 'PENDING' },
+    },
+    deps,
+  );
+  assert.equal(otherResult.sent, 1);
+  assert.deepEqual(
+    sentMessages.map((m) => m.token),
+    ['tok-b'],
+  );
+  assert.equal(sentMessages[0].data.householdId, 'hh-2');
+});

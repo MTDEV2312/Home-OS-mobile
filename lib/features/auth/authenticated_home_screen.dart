@@ -5,6 +5,7 @@ import 'package:home_os_mobile/features/dashboard/dashboard_controller.dart';
 import 'package:home_os_mobile/features/households/household_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_controller.dart';
 import 'package:home_os_mobile/features/notifications/notifications_panel.dart';
+import 'package:home_os_mobile/features/notifications/remote_push_coordinator.dart';
 import 'package:home_os_mobile/features/tasks/task_detail_sheet.dart';
 import 'package:home_os_mobile/features/tasks/task_gateway.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,7 +93,7 @@ class AuthenticatedHomeScreen extends ConsumerWidget {
           IconButton(
             key: const Key('logout_button'),
             tooltip: 'Cerrar sesión',
-            onPressed: () => ref.read(authGatewayProvider).signOut(),
+            onPressed: () => ref.read(signOutActionProvider)(),
             icon: const Icon(Icons.logout),
           ),
         ],

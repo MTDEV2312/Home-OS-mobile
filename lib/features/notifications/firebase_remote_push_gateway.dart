@@ -90,6 +90,18 @@ class FirebaseRemotePushGateway implements RemotePushGateway {
   }
 
   @override
+  Future<void> deleteToken() async {
+    if (kIsWeb || (!_initialized && Firebase.apps.isEmpty)) return;
+    try {
+      // Uses FCM registration tokens for HTTP v1 `message.token` compatibility.
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (_) {
+      // Token deletion errors must not block sign-out.
+    }
+  }
+
+  @override
   Future<NotificationTapPayload?> getInitialTapPayload() async {
     if (kIsWeb) return null;
     try {
