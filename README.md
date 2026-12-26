@@ -7,7 +7,7 @@ Flutter mobile client for **HomeOS**, sharing the existing Supabase backend (Aut
 ### Prerequisites
 
 - **Flutter**: `3.50.1` (`stable` channel, Dart `^3.14.0`)
-- **Java**: JDK `17`
+- **Java**: JDK `21`
 - **Android SDK**: `platform-tools` and `platforms;android-37.0` (`compileSdk = 37`)
 
 ### Local Run & Verification
